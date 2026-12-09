@@ -9,6 +9,15 @@ holder's wallet until a top-up needs it.
 Rebind runs on Gnosis Pay infrastructure: the card spends Monerium EURe from a self-custodial account on Gnosis
 Chain. That account's address is the "card address" used here.
 
+## Deployment
+
+| Network | BreadCardTopUp |
+| --- | --- |
+| Gnosis Chain (100) | [`0xE4f63098e48D72c9831e974284C0E377F7098772`](https://gnosis.blockscout.com/address/0xE4f63098e48D72c9831e974284C0E377F7098772) (source verified on [Sourcify](https://repo.sourcify.dev/100/0xE4f63098e48D72c9831e974284C0E377F7098772)) |
+
+Deployed in tx [`0xfad2b12e…`](https://gnosisscan.io/tx/0xfad2b12e66d6a31b6c0af670627e1d938386a45ad7493ccb89a2c97f79d98491),
+block 49699176. The contract has no owner, so the deployer address has no special rights.
+
 ## How it works
 
 ```
