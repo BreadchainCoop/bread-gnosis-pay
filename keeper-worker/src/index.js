@@ -20,7 +20,13 @@ const abi = parseAbi([
   "function topUpMany(address[] list)",
   "event ToppedUp(address indexed user, address indexed card, address indexed caller, uint256 breadIn, uint256 eureOut)",
   "event TopUpSkipped(address indexed user, bytes reason)",
+  "event TopUpFailed(address indexed user, bytes reason)",
+  "event BreadRouted(address indexed user, uint8 route, uint256 breadIn, uint256 wxdaiOut)",
 ]);
+
+// Cloudflare caps outbound requests per run (50 on the free plan); each transaction costs a
+// handful (simulate, estimate, send, receipt polls), so leave the rest for the next tick.
+const MAX_TX_PER_RUN = 3;
 
 // Warn in logs and on the status page when the keeper wallet is running low on gas money.
 const LOW_BALANCE = 10n ** 17n; // 0.1 xDAI
@@ -54,25 +60,34 @@ async function run(env) {
   const { count, pages } = await dueUsers(publicClient, address, pageSize);
   console.log(`scanned ${count} user(s); ${pages.flat().length} due`);
 
-  for (const due of pages) {
-    // Simulate first so a stale result doesn't waste gas, then pad the estimate by 25%:
-    // a tight limit can run out on the final reentrancy-guard reset. Unused gas isn't charged.
-    const { request } = await publicClient.simulateContract({ address, abi, functionName: "topUpMany", args: [due], account });
-    const estimate = await publicClient.estimateContractGas({ address, abi, functionName: "topUpMany", args: [due], account });
-    const hash = await walletClient.writeContract({ ...request, gas: (estimate * 125n) / 100n });
-    const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 });
-    console.log(`topUpMany ${hash} status=${receipt.status} gasUsed=${receipt.gasUsed}`);
-    for (const ev of parseEventLogs({ abi, logs: receipt.logs })) {
-      if (ev.eventName === "ToppedUp") {
-        console.log(`  topped up ${ev.args.user} -> ${ev.args.card}: ${formatEther(ev.args.breadIn)} BREAD -> ${formatEther(ev.args.eureOut)} EURe`);
-      } else {
-        console.log(`  skipped ${ev.args.user}: ${ev.args.reason}`);
+  let failures = 0;
+  for (const due of pages.slice(0, MAX_TX_PER_RUN)) {
+    // One bad page must not block the others, so each is handled on its own.
+    try {
+      // Simulate first so a stale result doesn't waste gas, then pad the estimate by 25%.
+      // Unused gas isn't charged.
+      const { request } = await publicClient.simulateContract({ address, abi, functionName: "topUpMany", args: [due], account });
+      const estimate = await publicClient.estimateContractGas({ address, abi, functionName: "topUpMany", args: [due], account });
+      const hash = await walletClient.writeContract({ ...request, gas: (estimate * 125n) / 100n });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000, pollingInterval: 5_000 });
+      console.log(`topUpMany ${hash} status=${receipt.status} gasUsed=${receipt.gasUsed}`);
+      for (const ev of parseEventLogs({ abi, logs: receipt.logs })) {
+        const a = ev.args;
+        if (ev.eventName === "ToppedUp") console.log(`  topped up ${a.user} -> ${a.card}: ${formatEther(a.breadIn)} BREAD -> ${formatEther(a.eureOut)} EURe`);
+        else if (ev.eventName === "BreadRouted") console.log(`  ${a.user}: BREAD ${a.route === 1 ? "sold on the BREAD pool" : "burned"}`);
+        else if (ev.eventName === "TopUpFailed") console.log(`  failed ${a.user} (on cooldown): ${a.reason}`);
+        else console.log(`  skipped ${a.user}: ${a.reason}`);
       }
+    } catch (err) {
+      failures++;
+      console.error(`page of ${due.length} failed:`, err?.shortMessage ?? err?.message ?? err);
     }
   }
+  if (pages.length > MAX_TX_PER_RUN) console.log(`${pages.length - MAX_TX_PER_RUN} page(s) left for the next run`);
 
   const balance = await publicClient.getBalance({ address: account.address });
   if (balance < LOW_BALANCE) console.warn(`keeper ${account.address} is low on gas: ${formatEther(balance)} xDAI`);
+  if (failures) throw new Error(`${failures} page(s) failed`);
 }
 
 async function status(env) {

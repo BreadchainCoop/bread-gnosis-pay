@@ -10,7 +10,7 @@ contract Deploy is Script {
     function run() external returns (BreadCardTopUp topUp) {
         require(block.chainid == 100, "Gnosis Chain only");
         vm.startBroadcast();
-        topUp = new BreadCardTopUp(G.BREAD, G.WXDAI, G.X3CRV, G.EURE, G.CURVE_3POOL, G.CURVE_EURE_POOL);
+        topUp = new BreadCardTopUp(G.BREAD, G.WXDAI, G.X3CRV, G.EURE, G.CURVE_3POOL, G.CURVE_EURE_POOL, G.CURVE_BREAD_POOL);
         vm.stopBroadcast();
         console.log("BreadCardTopUp deployed at", address(topUp));
     }

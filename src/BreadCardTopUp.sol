@@ -22,9 +22,16 @@ interface ICurve3Pool {
 
 /// @notice Curve "EURe-3Crv" crypto pool (coin 0 = EURe, coin 1 = x3CRV).
 interface ICurveCryptoPool {
+    function coins(uint256 i) external view returns (address);
     function exchange(uint256 i, uint256 j, uint256 dx, uint256 min_dy) external;
     /// @dev EMA price of coin 1 (x3CRV) denominated in coin 0 (EURe), 1e18 precision.
     function price_oracle() external view returns (uint256);
+}
+
+/// @notice Curve stableswap-ng BREAD / WXDAI pool (coin 0 = BREAD, coin 1 = WXDAI).
+interface ICurveStablePool {
+    function get_dy(int128 i, int128 j, uint256 dx) external view returns (uint256);
+    function exchange(int128 i, int128 j, uint256 dx, uint256 min_dy) external returns (uint256);
 }
 
 /// @title BreadCardTopUp
@@ -39,7 +46,12 @@ interface ICurveCryptoPool {
 ///   - top-ups are spaced at least `minInterval` apart,
 ///   - the swap must return at least the Curve EMA-oracle price minus `maxSlippageBps`.
 ///
-/// Route: BREAD --burn--> xDAI --wrap--> WXDAI --3pool--> x3CRV --EURe pool--> EURe --> card.
+/// Route: BREAD --> WXDAI --3pool--> x3CRV --EURe pool--> EURe --> card.
+/// BREAD becomes WXDAI one of two ways, whichever pays more:
+///   - sold on the Curve BREAD/WXDAI pool, but only when the pool pays at least 1 WXDAI per BREAD
+///     (so the BREAD stays in circulation), or
+///   - burned 1:1 for native xDAI, which is then wrapped.
+/// The pool sale is executed with min_dy = breadIn, so it can never pay less than burning would.
 ///
 /// The contract has no owner, no upgrade path and holds no funds between transactions.
 contract BreadCardTopUp is ReentrancyGuard {
@@ -67,6 +79,11 @@ contract BreadCardTopUp is ReentrancyGuard {
         NoBreadAvailable
     }
 
+    enum Route {
+        Burn,
+        Pool
+    }
+
     // ---------------------------------------------------------------------
     // Constants / immutables
     // ---------------------------------------------------------------------
@@ -76,6 +93,10 @@ contract BreadCardTopUp is ReentrancyGuard {
     uint16 public constant MAX_SLIPPAGE_BPS = 500; // 5%
     uint32 public constant MIN_INTERVAL = 1 hours;
     uint256 public constant MAX_BATCH = 20;
+    /// @dev Smallest top-up. Tiny amounts cannot get through the 3pool and would clog keeper batches.
+    uint256 public constant MIN_BREAD_PER_TOPUP = 1e18;
+    /// @dev Gas forwarded to each top-up inside `topUpMany` (one top-up uses about 450k).
+    uint256 public constant TOPUP_GAS = 1_000_000;
 
     IERC20 public immutable bread;
     IERC20 public immutable wxdai;
@@ -83,6 +104,10 @@ contract BreadCardTopUp is ReentrancyGuard {
     IERC20 public immutable eure;
     ICurve3Pool public immutable threePool;
     ICurveCryptoPool public immutable eurePool;
+    /// @dev EURe v1 address the EURe pool holds; it shares balances with `eure` (v2).
+    address public immutable eurePoolCoin;
+    /// @dev Optional BREAD/WXDAI pool; address(0) means always burn.
+    ICurveStablePool public immutable breadPool;
 
     // ---------------------------------------------------------------------
     // Storage
@@ -109,30 +134,46 @@ contract BreadCardTopUp is ReentrancyGuard {
     );
     event ConfigCleared(address indexed user);
     event TopUpSkipped(address indexed user, bytes reason);
+    /// @dev A due top-up failed inside `topUpMany`; the user is put on cooldown so they don't
+    ///      take a batch slot on every keeper run.
+    event TopUpFailed(address indexed user, bytes reason);
     event ToppedUp(
         address indexed user, address indexed card, address indexed caller, uint256 breadIn, uint256 eureOut
     );
+    event BreadRouted(address indexed user, Route route, uint256 breadIn, uint256 wxdaiOut);
 
     error InvalidConfig();
     error NotReady(Status status);
     error UnexpectedSender();
     error InsufficientGas();
+    error ShortDelivery();
 
     // ---------------------------------------------------------------------
     // Constructor
     // ---------------------------------------------------------------------
 
-    constructor(address bread_, address wxdai_, address x3crv_, address eure_, address threePool_, address eurePool_) {
+    constructor(
+        address bread_,
+        address wxdai_,
+        address x3crv_,
+        address eure_,
+        address threePool_,
+        address eurePool_,
+        address breadPool_
+    ) {
         bread = IERC20(bread_);
         wxdai = IERC20(wxdai_);
         x3crv = IERC20(x3crv_);
         eure = IERC20(eure_);
         threePool = ICurve3Pool(threePool_);
         eurePool = ICurveCryptoPool(eurePool_);
+        eurePoolCoin = ICurveCryptoPool(eurePool_).coins(0);
+        breadPool = ICurveStablePool(breadPool_);
 
         // Pools are trusted, fixed addresses; approve once.
         IERC20(wxdai_).forceApprove(threePool_, type(uint256).max);
         IERC20(x3crv_).forceApprove(eurePool_, type(uint256).max);
+        if (breadPool_ != address(0)) IERC20(bread_).forceApprove(breadPool_, type(uint256).max);
     }
 
     /// @dev Native xDAI arrives from BREAD during `burn`.
@@ -156,7 +197,7 @@ contract BreadCardTopUp is ReentrancyGuard {
         uint16 maxSlippageBps
     ) external {
         if (
-            card == address(0) || target == 0 || threshold > target || maxBreadPerTopUp == 0
+            _isForbiddenCard(card) || threshold == 0 || threshold > target || maxBreadPerTopUp < MIN_BREAD_PER_TOPUP
                 || minInterval < MIN_INTERVAL || maxSlippageBps < MIN_SLIPPAGE_BPS || maxSlippageBps > MAX_SLIPPAGE_BPS
         ) revert InvalidConfig();
 
@@ -209,22 +250,35 @@ contract BreadCardTopUp is ReentrancyGuard {
         c.lastTopUp = uint40(block.timestamp);
         address card = c.card;
 
-        // 1. Pull BREAD and redeem it 1:1 for native xDAI.
+        // 1. Pull BREAD and turn it into WXDAI: sell it on the BREAD pool if that pays at least
+        //    1:1, otherwise burn it 1:1 for native xDAI and wrap.
         bread.safeTransferFrom(user, address(this), breadIn);
-        uint256 xdaiBefore = address(this).balance;
-        IBread(address(bread)).burn(breadIn, address(this));
-        uint256 xdai = address(this).balance - xdaiBefore;
+        uint256 wx;
+        Route route;
+        if (poolQuote(breadIn) >= breadIn) {
+            route = Route.Pool;
+            uint256 wxBefore = wxdai.balanceOf(address(this));
+            breadPool.exchange(0, 1, breadIn, breadIn);
+            wx = wxdai.balanceOf(address(this)) - wxBefore;
+        } else {
+            uint256 xdaiBefore = address(this).balance;
+            IBread(address(bread)).burn(breadIn, address(this));
+            wx = address(this).balance - xdaiBefore;
+            IWXDAI(address(wxdai)).deposit{value: wx}();
+        }
+        emit BreadRouted(user, route, breadIn, wx);
 
-        // 2. Wrap and deposit into the 3pool. Slippage is enforced once, on the final EURe amount.
-        IWXDAI(address(wxdai)).deposit{value: xdai}();
+        // 2. Deposit into the 3pool. Slippage is enforced once, on the final EURe amount.
         uint256 lpBefore = x3crv.balanceOf(address(this));
-        threePool.add_liquidity([xdai, 0, 0], 0);
+        threePool.add_liquidity([wx, 0, 0], 0);
         uint256 lp = x3crv.balanceOf(address(this)) - lpBefore;
 
         // 3. Swap x3CRV -> EURe with the oracle-derived floor.
         uint256 eureBefore = eure.balanceOf(address(this));
         eurePool.exchange(1, 0, lp, minEureOut);
         eureOut = eure.balanceOf(address(this)) - eureBefore;
+        // The pool checks its own output in EURe v1; check what actually arrived in v2 too.
+        if (eureOut < minEureOut) revert ShortDelivery();
 
         // 4. Deliver to the card.
         eure.safeTransfer(card, eureOut);
@@ -233,17 +287,22 @@ contract BreadCardTopUp is ReentrancyGuard {
     }
 
     /// @notice Top up several users, skipping any that are not due or fail.
-    /// @dev If a top-up fails because it ran out of gas, the whole call reverts instead of skipping.
-    ///      Otherwise gas estimation would find a limit where every top-up silently fails and the
-    ///      outer call still "succeeds". An out-of-gas inner call leaves at most 1/64 of the gas it
-    ///      was given; any real revert leaves far more than 1/32.
+    /// @dev Each top-up gets a fixed `TOPUP_GAS`, and the call reverts if less than that is left.
+    ///      So a caller cannot starve a top-up of gas to make it fail: a failure here is a real one.
+    ///      A user who was due but failed is put on cooldown, so a top-up that keeps failing (for
+    ///      example a card EURe can't be sent to) doesn't take a batch slot on every keeper run.
     function topUpMany(address[] calldata list) external {
         for (uint256 i; i < list.length; ++i) {
-            uint256 gasBefore = gasleft();
-            try this.topUp(list[i]) {}
+            if (gasleft() < TOPUP_GAS + TOPUP_GAS / 32) revert InsufficientGas();
+            try this.topUp{gas: TOPUP_GAS}(list[i]) {}
             catch (bytes memory reason) {
-                if (gasleft() < gasBefore / 32) revert InsufficientGas();
-                emit TopUpSkipped(list[i], reason);
+                (Status s,,) = _plan(list[i]);
+                if (s == Status.Ready) {
+                    configs[list[i]].lastTopUp = uint40(block.timestamp);
+                    emit TopUpFailed(list[i], reason);
+                } else {
+                    emit TopUpSkipped(list[i], reason);
+                }
             }
         }
     }
@@ -262,6 +321,16 @@ contract BreadCardTopUp is ReentrancyGuard {
     function oracleEurePerXdai() public view returns (uint256) {
         // xDAI -> x3CRV at the 3pool virtual price, x3CRV -> EURe at the EMA oracle.
         return eurePool.price_oracle() * 1e18 / threePool.get_virtual_price();
+    }
+
+    /// @notice WXDAI the BREAD pool would pay for `breadIn` BREAD (0 if there is no pool or it fails).
+    function poolQuote(uint256 breadIn) public view returns (uint256) {
+        if (address(breadPool) == address(0)) return 0;
+        try breadPool.get_dy(0, 1, breadIn) returns (uint256 dy) {
+            return dy;
+        } catch {
+            return 0;
+        }
     }
 
     function userCount() external view returns (uint256) {
@@ -322,11 +391,20 @@ contract BreadCardTopUp is ReentrancyGuard {
         breadIn = (need * 1e18 + rate - 1) / rate;
 
         uint256 available = _min(bread.balanceOf(user), bread.allowance(user, address(this)));
+        // Round tiny refills up to the minimum; the card just ends slightly above target.
+        if (breadIn < MIN_BREAD_PER_TOPUP) breadIn = MIN_BREAD_PER_TOPUP;
         breadIn = _min(breadIn, _min(available, c.maxBreadPerTopUp));
-        if (breadIn == 0) return (Status.NoBreadAvailable, 0, 0);
+        if (breadIn < MIN_BREAD_PER_TOPUP) return (Status.NoBreadAvailable, 0, 0);
 
         minEureOut = breadIn * rate / 1e18 * (10_000 - c.maxSlippageBps) / 10_000;
         return (Status.Ready, breadIn, minEureOut);
+    }
+
+    /// @dev Addresses EURe must never be sent to as a "card": it would be stuck or lost.
+    function _isForbiddenCard(address card) internal view returns (bool) {
+        return card == address(0) || card == address(this) || card == address(bread) || card == address(wxdai)
+            || card == address(x3crv) || card == address(eure) || card == eurePoolCoin || card == address(threePool)
+            || card == address(eurePool) || card == address(breadPool);
     }
 
     function _min(uint256 a, uint256 b) private pure returns (uint256) {

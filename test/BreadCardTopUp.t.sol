@@ -18,6 +18,10 @@ interface I3PoolAdd {
     function add_liquidity(uint256[3] calldata amounts, uint256 min_mint_amount) external;
 }
 
+interface IStablePoolSwap {
+    function exchange(int128 i, int128 j, uint256 dx, uint256 min_dy) external returns (uint256);
+}
+
 interface IWXDAIDeposit {
     function deposit() external payable;
 }
@@ -42,7 +46,7 @@ contract BreadCardTopUpTest is Test {
 
     function setUp() public {
         vm.createSelectFork(vm.envOr("GNOSIS_RPC_URL", string("https://rpc.gnosischain.com")));
-        topUp = new BreadCardTopUp(G.BREAD, G.WXDAI, G.X3CRV, G.EURE, G.CURVE_3POOL, G.CURVE_EURE_POOL);
+        topUp = new BreadCardTopUp(G.BREAD, G.WXDAI, G.X3CRV, G.EURE, G.CURVE_3POOL, G.CURVE_EURE_POOL, G.CURVE_BREAD_POOL);
 
         // Give the user 2,000 BREAD.
         vm.deal(user, 2_000 ether);
@@ -227,7 +231,173 @@ contract BreadCardTopUpTest is Test {
         topUp.setConfig(card, THRESHOLD, TARGET, MAX_BREAD, INTERVAL, 501);
         vm.expectRevert(BreadCardTopUp.InvalidConfig.selector);
         topUp.setConfig(card, THRESHOLD, TARGET, MAX_BREAD, INTERVAL, 29);
+        vm.expectRevert(BreadCardTopUp.InvalidConfig.selector);
+        topUp.setConfig(card, 0, TARGET, MAX_BREAD, INTERVAL, SLIPPAGE);
+        vm.expectRevert(BreadCardTopUp.InvalidConfig.selector);
+        topUp.setConfig(card, THRESHOLD, TARGET, 0.5e18, INTERVAL, SLIPPAGE);
         vm.stopPrank();
+    }
+
+    function test_rejectsCardsThatWouldStrandEure() public {
+        address[10] memory bad = [
+            address(0),
+            address(topUp),
+            G.BREAD,
+            G.WXDAI,
+            G.X3CRV,
+            G.EURE,
+            topUp.eurePoolCoin(),
+            G.CURVE_3POOL,
+            G.CURVE_EURE_POOL,
+            G.CURVE_BREAD_POOL
+        ];
+        vm.startPrank(user);
+        for (uint256 i; i < bad.length; ++i) {
+            vm.expectRevert(BreadCardTopUp.InvalidConfig.selector);
+            topUp.setConfig(bad[i], THRESHOLD, TARGET, MAX_BREAD, INTERVAL, SLIPPAGE);
+        }
+        vm.stopPrank();
+    }
+
+    // ------------------------------------------------------------------
+    // BREAD route: pool when it pays >= 1:1, burn otherwise
+    // ------------------------------------------------------------------
+
+    /// @dev Buys BREAD out of the BREAD/WXDAI pool so BREAD trades at a premium there.
+    function _makeBreadPoolPayPremium() internal {
+        address buyer = makeAddr("buyer");
+        vm.deal(buyer, 5_000 ether);
+        vm.startPrank(buyer);
+        IWXDAIDeposit(G.WXDAI).deposit{value: 5_000 ether}();
+        IERC20(G.WXDAI).approve(G.CURVE_BREAD_POOL, type(uint256).max);
+        IStablePoolSwap(G.CURVE_BREAD_POOL).exchange(1, 0, 3_000 ether, 0);
+        vm.stopPrank();
+    }
+
+    function test_burnsWhenPoolPaysLessThanOneToOne() public {
+        _configure();
+        (, uint256 breadIn,) = topUp.preview(user);
+        assertLt(topUp.poolQuote(breadIn), breadIn, "pool below 1:1 at this block");
+
+        uint256 supplyBefore = bread.totalSupply();
+        vm.expectEmit(true, false, false, false, address(topUp));
+        emit BreadCardTopUp.BreadRouted(user, BreadCardTopUp.Route.Burn, 0, 0);
+        topUp.topUp(user);
+
+        assertEq(supplyBefore - bread.totalSupply(), breadIn, "BREAD was burned");
+        assertApproxEqRel(eure.balanceOf(card), TARGET, 0.01e18);
+    }
+
+    function test_sellsToPoolWhenItPaysAtLeastOneToOne() public {
+        _configure();
+        _makeBreadPoolPayPremium();
+        (, uint256 breadIn, uint256 minOut) = topUp.preview(user);
+        uint256 quote = topUp.poolQuote(breadIn);
+        assertGe(quote, breadIn, "pool pays a premium now");
+
+        uint256 supplyBefore = bread.totalSupply();
+        uint256 poolBreadBefore = bread.balanceOf(G.CURVE_BREAD_POOL);
+
+        vm.expectEmit(true, false, false, true, address(topUp));
+        emit BreadCardTopUp.BreadRouted(user, BreadCardTopUp.Route.Pool, breadIn, quote);
+        uint256 out = topUp.topUp(user);
+
+        assertEq(bread.totalSupply(), supplyBefore, "no BREAD burned");
+        assertEq(bread.balanceOf(G.CURVE_BREAD_POOL) - poolBreadBefore, breadIn, "BREAD went to the pool");
+        assertGe(out, minOut);
+        assertGe(eure.balanceOf(card), TARGET * 99 / 100);
+        assertEq(bread.balanceOf(address(topUp)), 0);
+        assertEq(IERC20(G.WXDAI).balanceOf(address(topUp)), 0);
+    }
+
+    function test_poolRouteFitsInBatchGas() public {
+        _configure();
+        _makeBreadPoolPayPremium();
+        address[] memory list = new address[](1);
+        list[0] = user;
+        topUp.topUpMany(list);
+        assertGe(eure.balanceOf(card), TARGET * 99 / 100);
+    }
+
+    // ------------------------------------------------------------------
+    // Minimum size, failures, delivery check
+    // ------------------------------------------------------------------
+
+    function test_tinyShortfallIsRoundedUpToMinimum() public {
+        _configure();
+        topUp.topUp(user);
+        // target == threshold == current balance, then spend 0.1 EURe: a 0.1 EURe shortfall.
+        uint96 bal = uint96(eure.balanceOf(card));
+        vm.prank(user);
+        topUp.setConfig(card, bal, bal, MAX_BREAD, INTERVAL, SLIPPAGE);
+        _spend(0.1e18);
+        vm.warp(block.timestamp + INTERVAL);
+
+        (BreadCardTopUp.Status st, uint256 breadIn,) = topUp.preview(user);
+        assertEq(uint8(st), uint8(BreadCardTopUp.Status.Ready));
+        assertEq(breadIn, topUp.MIN_BREAD_PER_TOPUP());
+        topUp.topUp(user);
+    }
+
+    function test_dustBalanceIsNotReady() public {
+        address dusty = makeAddr("dusty");
+        vm.deal(dusty, 1 ether);
+        vm.startPrank(dusty);
+        IBreadMint(G.BREAD).mint{value: 0.5 ether}(dusty);
+        bread.approve(address(topUp), type(uint256).max);
+        topUp.setConfig(makeAddr("dustyCard"), THRESHOLD, TARGET, MAX_BREAD, INTERVAL, SLIPPAGE);
+        vm.stopPrank();
+
+        (BreadCardTopUp.Status st,,) = topUp.preview(dusty);
+        assertEq(uint8(st), uint8(BreadCardTopUp.Status.NoBreadAvailable));
+        (bool canExec,) = topUp.checker();
+        assertFalse(canExec);
+    }
+
+    function test_failedDueTopUpGoesOnCooldown() public {
+        _configure();
+        vm.mockCallRevert(G.CURVE_EURE_POOL, abi.encodeWithSelector(ICryptoPoolSwap.exchange.selector), "boom");
+
+        address[] memory list = new address[](1);
+        list[0] = user;
+        vm.expectEmit(true, false, false, false, address(topUp));
+        emit BreadCardTopUp.TopUpFailed(user, "");
+        topUp.topUpMany(list);
+
+        (BreadCardTopUp.Status st,,) = topUp.preview(user);
+        assertEq(uint8(st), uint8(BreadCardTopUp.Status.CoolingDown));
+        assertEq(bread.balanceOf(user), 2_000e18, "no BREAD spent");
+
+        vm.clearMockedCalls();
+        vm.warp(block.timestamp + INTERVAL);
+        topUp.topUpMany(list);
+        assertApproxEqRel(eure.balanceOf(card), TARGET, 0.01e18);
+    }
+
+    function test_notDueUserIsNotPutOnCooldown() public {
+        _configure();
+        topUp.topUp(user);
+        (,,,,,, uint40 last) = topUp.configs(user);
+
+        vm.warp(block.timestamp + 2 * INTERVAL);
+        address[] memory list = new address[](1);
+        list[0] = user; // above threshold: skipped, cooldown untouched
+        topUp.topUpMany(list);
+        (,,,,,, uint40 lastAfter) = topUp.configs(user);
+        assertEq(lastAfter, last);
+
+        _spend(eure.balanceOf(card));
+        (BreadCardTopUp.Status st,,) = topUp.preview(user);
+        assertEq(uint8(st), uint8(BreadCardTopUp.Status.Ready));
+    }
+
+    function test_revertsIfEureDoesNotArrive() public {
+        _configure();
+        // The pool "succeeds" but no EURe reaches the contract (e.g. EURe v1/v2 split apart).
+        vm.mockCall(G.CURVE_EURE_POOL, abi.encodeWithSelector(ICryptoPoolSwap.exchange.selector), "");
+        vm.expectRevert(BreadCardTopUp.ShortDelivery.selector);
+        topUp.topUp(user);
+        assertEq(bread.balanceOf(user), 2_000e18);
     }
 
     function test_unconfiguredUserCannotBeToppedUp() public {

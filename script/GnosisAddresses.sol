@@ -11,4 +11,6 @@ library GnosisAddresses {
     address internal constant CURVE_3POOL = 0x7f90122BF0700F9E7e1F688fe926940E8839F353;
     /// @dev Curve "EURe-3Crv" crypto pool: coin 0 = EURe, coin 1 = x3CRV.
     address internal constant CURVE_EURE_POOL = 0x056C6C5e684CeC248635eD86033378Cc444459B0;
+    /// @dev Curve stableswap-ng "BREAD / WXDAI" pool: coin 0 = BREAD, coin 1 = WXDAI.
+    address internal constant CURVE_BREAD_POOL = 0xf3D8F3dE71657D342db60dd714c8a2aE37Eac6B4;
 }

@@ -3,7 +3,8 @@
 Keep a [Rebind](https://rebind.co) debit card funded from [BREAD](https://breadchain.xyz) on Gnosis Chain.
 
 A BREAD holder sets one rule, such as *"when my card has less than €50, refill it to €200"*. When the card
-runs low, BREAD is redeemed for xDAI, swapped to EURe on Curve and sent to the card. The BREAD stays in the
+runs low, BREAD is turned into xDAI (sold on the Curve BREAD pool when that pays at least 1:1, burned
+otherwise), swapped to EURe on Curve and sent to the card. The BREAD stays in the
 holder's wallet until a top-up needs it.
 
 Rebind runs on Gnosis Pay infrastructure: the card spends Monerium EURe from a self-custodial account on Gnosis
@@ -21,11 +22,17 @@ block 49699176. The contract has no owner, so the deployer address has no specia
 ## How it works
 
 ```
-user wallet ──BREAD──▶ BreadCardTopUp ──burn──▶ xDAI ──wrap──▶ WXDAI
-                                                                 │ Curve 3pool
-                                                                 ▼
-                         Rebind card ◀──EURe── Curve EURe-3Crv ◀─ x3CRV
+                                    ┌─ Curve BREAD/WXDAI (if it pays ≥ 1:1) ─┐
+user wallet ──BREAD──▶ BreadCardTopUp                                         ├─▶ WXDAI
+                                    └─ burn 1:1 ──▶ xDAI ──wrap ─────────────┘     │ Curve 3pool
+                                                                                   ▼
+                                     Rebind card ◀──EURe── Curve EURe-3Crv ◀──── x3CRV
 ```
+
+The BREAD leg picks whichever pays more. When the BREAD/WXDAI pool quotes at least 1 WXDAI per BREAD, the
+BREAD is sold there with `min_dy = breadIn`, so it stays in circulation and the user never gets less than a
+burn would give. Otherwise it is burned 1:1. A deeper, balanced BREAD pool means more top-ups keep their BREAD
+in circulation.
 
 1. The user **approves** BREAD for the contract. The approval is the total budget, and top-ups stop when it runs out.
 2. The user **saves a rule** with `setConfig(card, threshold, target, maxBreadPerTopUp, minInterval, maxSlippageBps)`.
@@ -34,9 +41,14 @@ user wallet ──BREAD──▶ BreadCardTopUp ──burn──▶ xDAI ──w
    - the card's EURe balance is below `threshold`
    - at least `minInterval` has passed since the last top-up (minimum 1 hour)
    - it spends at most `maxBreadPerTopUp`, and never more than the user's balance or allowance
-   - the swap returns at least the Curve EMA-oracle price minus `maxSlippageBps` (0.3–5%), so a
-     sandwich attack in the same block makes the top-up revert instead of filling at a bad price
+   - the swap returns at least the Curve EMA-oracle price minus `maxSlippageBps` (0.3–5%), measured on the
+     EURe that actually arrives
+   - each top-up spends at least 1 BREAD (smaller shortfalls are rounded up)
 4. The card receives about `target − balance` EURe.
+
+`setConfig` rejects card addresses that would strand EURe (this contract, the tokens and the pools).
+In `topUpMany`, each top-up gets a fixed 1M gas. A top-up that was due but failed puts that user on cooldown,
+so a card that keeps failing doesn't take a batch slot on every keeper run.
 
 The contract has no owner, no upgrade path and no admin functions, and it holds no funds between transactions.
 To stop top-ups, call `clearConfig()` or revoke the BREAD approval.
@@ -60,6 +72,7 @@ To stop top-ups, call `clearConfig()` or revoke the BREAD approval.
 | WXDAI | `0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d` |
 | Curve 3pool / x3CRV | `0x7f90122BF0700F9E7e1F688fe926940E8839F353` / `0x1337BedC9D22ecbe766dF105c9623922A27963EC` |
 | Curve EURe-3Crv | `0x056C6C5e684CeC248635eD86033378Cc444459B0` |
+| Curve BREAD / WXDAI | `0xf3D8F3dE71657D342db60dd714c8a2aE37Eac6B4` |
 
 ## Development
 
@@ -152,5 +165,14 @@ Optional: `GNOSIS_RPC_URL`, `INTERVAL_SECONDS` (default 300), `PAGE_SIZE` (defau
   pool drifts more than the user's slippage tolerance away from the oracle, top-ups revert until it recovers.
 - **Single route:** all top-ups go through the Curve EURe-3Crv pool (about $220k TVL as of Dec 2026). That's
   fine for card-sized amounts, but large top-ups will hit the slippage floor.
+- **Front-running:** anyone can trigger a due top-up, so an attacker can move the Curve pools, trigger it and
+  move them back in one transaction, taking up to the user's slippage tolerance. Real swap cost is about 0.01%,
+  so the page defaults to the 0.3% minimum, where this is unprofitable for top-ups below roughly €2,000.
+- **Euro and dollar:** BREAD tracks the dollar, the card spends euros. Each refill converts at the market
+  rate, so the BREAD needed per euro moves with EUR/USD. The page sets the per-top-up cap 25% above a full
+  refill so normal moves don't leave the card short.
+- **Euro cards only:** the contract delivers EURe. A card account that spends another currency can't use it.
+- **EURe v1/v2:** the Curve pool holds EURe v1, which shares balances with v2 today. If Monerium ever split
+  them, top-ups would revert (the contract checks the EURe that actually arrives) rather than lose funds.
 - **One card per wallet:** each BREAD wallet has one rule and one card.
 - **No audit:** this code has not been audited.

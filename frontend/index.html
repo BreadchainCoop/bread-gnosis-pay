@@ -130,7 +130,7 @@
       <label class="field">
         <span>Your Rebind card address</span>
         <input id="card" placeholder="0x…" autocomplete="off" spellcheck="false" inputmode="text">
-        <small>The account address your card spends from. You'll find it in the Rebind app.</small>
+        <small>The account address your card spends from. You'll find it in the Rebind app. Euro cards only: top-ups arrive as EURe.</small>
       </label>
       <p id="cardCheck" class="note" hidden></p>
 
@@ -158,7 +158,7 @@
             <input id="wait" type="number" inputmode="decimal" min="1" step="any" value="1">
           </label>
           <label class="field"><span>Max price slippage (%)</span>
-            <input id="slippage" type="number" inputmode="decimal" min="0.3" max="5" step="0.1" value="1">
+            <input id="slippage" type="number" inputmode="decimal" min="0.3" max="5" step="0.1" value="0.3">
           </label>
           <label class="field"><span>BREAD spending limit</span>
             <input id="limit" type="number" inputmode="decimal" min="0" step="any" placeholder="No limit">
@@ -217,6 +217,16 @@
   const DEPLOY_BLOCK = 49699176n;
   const BREAD = "0xa555d5344f6FB6c65da19e403Cb4c1eC4a1a5Ee3";
   const EURE = "0x420CA0f9B9b604cE0fd9C18EF134C705e5Fa3430";
+  // Token and pool contracts a "card" must never be (the contract rejects them too).
+  const NOT_CARDS = [
+    BREAD, EURE,
+    "0xcB444e90D8198415266c6a2724b7900fb12FC56E", // EURe v1
+    "0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d", // WXDAI
+    "0x1337BedC9D22ecbe766dF105c9623922A27963EC", // x3CRV
+    "0x7f90122BF0700F9E7e1F688fe926940E8839F353", // Curve 3pool
+    "0x056C6C5e684CeC248635eD86033378Cc444459B0", // Curve EURe pool
+    "0xf3D8F3dE71657D342db60dd714c8a2aE37Eac6B4", // Curve BREAD pool
+  ].map((a) => a.toLowerCase());
 
   // Consumer defaults (all adjustable under "Advanced settings").
   const DEFAULTS = {
@@ -224,8 +234,9 @@
                            // the card lands at or just above it instead of a hair below
 
     waitHours: 1,          // contract minimum
-    slippagePct: 1,        // ~10x the pool fees; tolerates normal EUR/USD moves vs. the oracle
-    capHeadroom: 1.1,      // per-top-up cap covers a full refill from €0, plus 10%
+    slippagePct: 0.3,      // contract minimum. Real swap cost is ~0.01%, and anything looser is
+                           // margin a front-runner can take (see README "Known limits")
+    capHeadroom: 1.25,     // per-top-up cap covers a full refill from €0, plus 25% for EUR/USD moves
   };
 
   const erc20 = parseAbi([
@@ -241,6 +252,7 @@
     "function preview(address user) view returns (uint8 status, uint256 breadIn, uint256 minEureOut)",
     "function oracleEurePerXdai() view returns (uint256)",
   ]);
+  const safeAbi = parseAbi(["function getOwners() view returns (address[])"]);
   const toppedUpEvent = parseAbiItem("event ToppedUp(address indexed user, address indexed card, address indexed caller, uint256 breadIn, uint256 eureOut)");
   const Status = { Ready: 0, NotConfigured: 1, AboveThreshold: 2, CoolingDown: 3, NoBread: 4 };
 
@@ -425,13 +437,20 @@
     if (addr === getAddress(account)) {
       el.className = "note warn"; el.textContent = "This is the wallet you're connected with, not a card account. Paste your Rebind card's address."; show("cardCheck"); return;
     }
+    if (addr.toLowerCase() === TOPUP.toLowerCase() || NOT_CARDS.includes(addr.toLowerCase())) {
+      el.className = "note err"; el.textContent = "That's a token or app contract, not a card account. Paste your Rebind card's address."; show("cardCheck"); return;
+    }
     try {
-      const [code, bal] = await Promise.all([
+      const [code, bal, owners] = await Promise.all([
         publicClient.getCode({ address: addr }),
         publicClient.readContract({ address: EURE, abi: erc20, functionName: "balanceOf", args: [addr] }),
+        publicClient.readContract({ address: addr, abi: safeAbi, functionName: "getOwners" }).catch(() => null),
       ]);
-      if (code && code !== "0x") { el.className = "note ok"; el.textContent = `Card account found · ${eur(bal)} on it now.`; }
-      else { el.className = "note warn"; el.textContent = "This address isn't a smart account. Rebind card accounts are, so double-check you copied the right one."; }
+      const isOwner = owners?.some((o) => o.toLowerCase() === account.toLowerCase());
+      if (!code || code === "0x") { el.className = "note warn"; el.textContent = "This address isn't a smart account. Rebind card accounts are, so double-check you copied the right one."; }
+      else if (!owners) { el.className = "note warn"; el.textContent = "This contract isn't a Safe account. Rebind card accounts are, so double-check you copied the right one."; }
+      else if (isOwner) { el.className = "note ok"; el.textContent = `Card account found · you're an owner · ${eur(bal)} on it now.`; }
+      else { el.className = "note warn"; el.textContent = `Card account found (${eur(bal)} on it), but the wallet you're connected with isn't one of its owners. Make sure it's your card.`; }
       show("cardCheck");
     } catch { show("cardCheck", false); }
   }
@@ -548,7 +567,7 @@
     $("wait").value = Number(s.minInterval) / 3600;
     $("slippage").value = Number(s.slippageBps) / 100;
     $("limit").value = s.allowance >= maxUint256 / 2n ? "" : formatUnits(s.allowance, 18);
-    $("advanced").open = $("below").value !== "" || Number(s.minInterval) !== 3600 || Number(s.slippageBps) !== 100 || $("limit").value !== "";
+    $("advanced").open = $("below").value !== "" || Number(s.minInterval) !== 3600 || Number(s.slippageBps) !== 30 || $("limit").value !== "";
     render();
     checkCard();
     say("");
