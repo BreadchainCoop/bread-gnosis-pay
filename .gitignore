@@ -13,4 +13,5 @@ docs/
 # Dotenv file
 .env
 broadcast
-.vscodenode_modules/
+.vscode
+node_modules/
