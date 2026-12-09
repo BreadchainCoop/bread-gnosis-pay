@@ -14,10 +14,13 @@ Chain. That account's address is the "card address" used here.
 
 | Network | BreadCardTopUp |
 | --- | --- |
-| Gnosis Chain (100) | [`0xE4f63098e48D72c9831e974284C0E377F7098772`](https://gnosis.blockscout.com/address/0xE4f63098e48D72c9831e974284C0E377F7098772) (source verified on [Sourcify](https://repo.sourcify.dev/100/0xE4f63098e48D72c9831e974284C0E377F7098772)) |
+| Gnosis Chain (100) | [`0xF2493cad967dd8Db39D6eA3EE34cd415E751E2F0`](https://gnosis.blockscout.com/address/0xF2493cad967dd8Db39D6eA3EE34cd415E751E2F0) (source verified on [Sourcify](https://repo.sourcify.dev/100/0xF2493cad967dd8Db39D6eA3EE34cd415E751E2F0)) |
 
-Deployed in tx [`0xfad2b12e…`](https://gnosisscan.io/tx/0xfad2b12e66d6a31b6c0af670627e1d938386a45ad7493ccb89a2c97f79d98491),
-block 49699176. The contract has no owner, so the deployer address has no special rights.
+Deployed in tx [`0xede346cb…`](https://gnosisscan.io/tx/0xede346cb5132478d53d91f2534c3fdf129333209152a8a0430c92bd783c61f45),
+block 49702850. The contract has no owner, so the deployer address has no special rights.
+
+v1 (`0xE4f63098e48D72c9831e974284C0E377F7098772`, burn-only, before the security fixes) is retired: it never had
+any users, and the page and keeper no longer use it.
 
 ## How it works
 

@@ -8,7 +8,7 @@ workers_dev = true
 crons = ["*/5 * * * *"]
 
 [vars]
-TOPUP_ADDRESS = "0xE4f63098e48D72c9831e974284C0E377F7098772"
+TOPUP_ADDRESS = "0xF2493cad967dd8Db39D6eA3EE34cd415E751E2F0"
 GNOSIS_RPC_URL = "https://rpc.gnosischain.com"
 PAGE_SIZE = "200"
 
