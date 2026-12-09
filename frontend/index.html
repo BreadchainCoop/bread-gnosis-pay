@@ -230,8 +230,8 @@
 
   // Consumer defaults (all adjustable under "Advanced settings").
   const DEFAULTS = {
-    cushionBps: 50n,       // refill target sits 0.5% above the amount, so after ~0.05% pool fees
-                           // the card lands at or just above it instead of a hair below
+    cushionBps: 10n,       // refill target sits 0.1% above the amount. Swaps land within ~0.01% of the
+                           // oracle price, so the card ends at or just above the amount, not a hair below
 
     waitHours: 1,          // contract minimum
     slippagePct: 0.3,      // contract minimum. Real swap cost is ~0.01%, and anything looser is
@@ -302,7 +302,10 @@
 
   // Default mode: "keep my card at X" = refill whenever it's below X, up to X plus a small cushion.
   const withCushion = (x) => (x * (10000n + DEFAULTS.cushionBps)) / 10000n;
-  const isKeepMode = (threshold, target) => target === withCushion(threshold);
+  // Rules saved with the earlier 0.5% cushion still count as "keep my card at X".
+  const LEGACY_CUSHIONS_BPS = [50n];
+  const isKeepMode = (threshold, target) =>
+    [DEFAULTS.cushionBps, ...LEGACY_CUSHIONS_BPS].some((bps) => target === (threshold * (10000n + bps)) / 10000n);
 
   // BREAD needed for `eureWei` at the oracle rate.
   const breadFor = (eureWei) => (eureWei * 10n ** 18n + s.rate - 1n) / s.rate;
