@@ -3,130 +3,228 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BREAD → Rebind card auto top-up</title>
+  <title>BREAD Card Top-up</title>
+  <meta name="description" content="Keep your Rebind card topped up automatically with BREAD.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23ea6023' d='M20%200C31.0457%200%2039.9999%208.95421%2040%2020C40%2031.0459%2031.0457%2040%2020%2040C8.9543%2039.9999%200%2031.0458%200%2020C8.24632e-05%208.95424%208.95435%205.25753e-05%2020%200ZM24.6816%206.58496C20.9513%202.773%2014.4934%204.62406%2014.0166%2010.1357C13.4214%2016.4275%208.85619%2013.0113%205.46484%2016.5107C4.46239%2017.6659%203.86527%2019.2814%204.06543%2020.8008C4.35857%2022.914%205.99941%2024.7165%208.09277%2025.2275C10.4737%2025.8629%2012.9424%2025.5824%2013.748%2028.5078C14.2079%2030.4452%2014.0501%2032.2355%2015.6523%2033.7471C18.4496%2036.38%2023.5172%2036.0617%2025.332%2032.502C25.9642%2031.3881%2026.0581%2030.0724%2026.292%2028.8398C26.5292%2027.5322%2027.3122%2026.4841%2028.543%2026.0381C30.2134%2025.3804%2032.2957%2025.4971%2033.833%2024.417C35.4464%2023.3267%2036.3142%2021.2439%2036.0244%2019.3301L36.0215%2019.3096L36.0225%2019.3105C35.7057%2017.2422%2033.9972%2015.5159%2032.0381%2014.9053C30.8767%2014.5176%2029.5876%2014.545%2028.4531%2014.0732C27.4295%2013.6832%2026.7349%2012.8319%2026.4238%2011.791C25.9047%209.94326%2026.134%208.10776%2024.6816%206.58496ZM19.126%2015.4727C23.0544%2015.0457%2025.7199%2017.0824%2025.0889%2021.1914L25.084%2021.2119V21.2109C24.7562%2023.108%2023.4449%2024.3204%2021.5674%2024.5703C20.4297%2024.7495%2019.1356%2024.7197%2018.0146%2024.4531C17.4026%2024.303%2016.8413%2024.0578%2016.3926%2023.6992C14.8397%2022.4017%2014.5858%2019.8311%2015.3174%2017.999C15.9439%2016.4674%2017.5071%2015.633%2019.126%2015.4727Z'/%3E%3C/svg%3E">
   <style>
+    @font-face { font-family: "Bread Display"; src: url("./fonts/PogacaDisplayBlack.woff2") format("woff2"); font-weight: 900; font-display: swap; }
+    @font-face { font-family: "Bread Body"; src: url("./fonts/PogacaBodyRegular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+    @font-face { font-family: "Bread Body"; src: url("./fonts/PogacaBodyBold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+
+    /* Bread Coop design tokens (@breadcoop/ui) */
     :root {
-      --bg: #f6f3ee; --card: #fff; --ink: #1d1b19; --muted: #6b655d; --line: #e4ded5;
-      --accent: #e8730c; --accent-ink: #fff; --ok: #2f7d4f; --warn: #a15c00; --err: #b3261e;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root { --bg: #161412; --card: #201d1a; --ink: #f1ece6; --muted: #a39b91; --line: #37322c; }
+      --orange: #ea6023; --orange-1: #d14a0f; --orange-soft: #fbded1;
+      --jade: #286b63; --paper-main: #f6f3eb; --paper-0: #fdfcf9; --paper-1: #f0ebe0; --paper-2: #eae2d6;
+      --ink: #1b201a; --grey: #808080; --grey-2: #595959;
+      --green: #32a800; --red: #df0b00; --warning: #ce7f00;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
-    main { max-width: 640px; margin: 0 auto; padding: 32px 20px 64px; }
-    h1 { font-size: 24px; margin: 0 0 4px; }
-    h2 { font-size: 16px; margin: 0 0 12px; }
-    p.lede { color: var(--muted); margin: 0 0 24px; }
-    section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
-    .row { display: flex; gap: 12px; flex-wrap: wrap; }
-    .row > label { flex: 1 1 180px; }
-    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 12px; }
-    label input { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; font: inherit; color: var(--ink);
-      background: transparent; border: 1px solid var(--line); border-radius: 8px; font-variant-numeric: tabular-nums; }
-    label small { display: block; margin-top: 3px; }
-    button { font: inherit; font-weight: 600; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--line);
-      background: transparent; color: var(--ink); cursor: pointer; }
-    button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-    button:disabled { opacity: .5; cursor: default; }
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-    dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
-    dt { color: var(--muted); }
-    dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-all; }
-    .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid currentColor; }
-    .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
-    #log { font: 12px/1.5 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; margin: 0; }
-    #banner { display: none; }
-    a { color: var(--accent); }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: var(--paper-main); color: var(--ink); font: 16px/1.5 "Bread Body", system-ui, sans-serif; }
+    [hidden] { display: none !important; }
+    a { color: var(--orange); }
+
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 600px; margin: 0 auto; padding: 20px 20px 0; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+    .brand svg { width: 32px; height: 32px; }
+    .account { font-size: 14px; color: var(--grey-2); background: var(--paper-0); border: 1px solid var(--paper-2); padding: 6px 10px; }
+
+    main { max-width: 600px; margin: 0 auto; padding: 24px 20px 48px; }
+    h1 { font: 900 40px/0.95 "Bread Display", system-ui, sans-serif; letter-spacing: -0.02em; text-transform: uppercase; margin: 8px 0 12px; }
+    .lede { color: var(--grey-2); margin: 0 0 24px; font-size: 17px; }
+
+    .panel { background: var(--paper-0); border: 1px solid var(--paper-1); padding: 24px; margin-bottom: 16px; }
+    .panel h2 { font: 700 20px/1.2 "Bread Body", system-ui, sans-serif; margin: 0 0 16px; }
+
+    /* Lifted button (from @breadcoop/ui LiftedButton) */
+    .btn { position: relative; display: inline-block; margin: 2px 0 6px; }
+    .btn.full { display: block; }
+    .btn::before { content: ""; position: absolute; inset: 0; background: var(--grey-2); transform: translate(2px, 2px); }
+    .btn > button { position: relative; z-index: 1; width: 100%; height: 56px; padding: 0 32px; border: 0; cursor: pointer;
+      font: 700 17px "Bread Body", system-ui, sans-serif; background: var(--orange); color: var(--paper-main);
+      transform: translate(-2px, -2px); transition: transform .15s ease-out, background .15s; }
+    .btn > button:hover { background: var(--orange-1); }
+    .btn > button:active { transform: translate(2px, 2px); }
+    .btn.secondary > button { background: var(--orange-soft); color: var(--orange); }
+    .btn.secondary > button:hover { background: #f8cdb9; }
+    .btn.stroke > button { background: var(--paper-main); color: var(--ink); }
+    .btn.stroke > button:hover { background: var(--paper-1); }
+    .btn.small > button { height: 40px; padding: 0 18px; font-size: 15px; }
+    .btn:has(> button:disabled)::before { display: none; }
+    .btn > button:disabled { transform: none; background: var(--grey); color: var(--paper-main); opacity: .5; cursor: not-allowed; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+
+    label.field { display: block; margin-bottom: 18px; }
+    .field > span { display: block; font-weight: 700; margin-bottom: 6px; }
+    .field small, .hint { display: block; color: var(--grey-2); font-size: 14px; margin-top: 6px; }
+    input { width: 100%; font: 16px "Bread Body", system-ui, sans-serif; color: var(--ink); background: #fff;
+      border: 1px solid var(--paper-2); padding: 12px 14px; border-radius: 0; }
+    input:focus { outline: 2px solid var(--orange); outline-offset: -1px; border-color: var(--orange); }
+    .euro { position: relative; }
+    .euro::before { content: "€"; position: absolute; left: 16px; top: 50%; transform: translateY(-50%); font: 900 28px "Bread Display", system-ui; color: var(--grey-2); }
+    .euro input { font: 900 32px "Bread Display", system-ui, sans-serif; padding: 10px 14px 6px 44px; font-variant-numeric: tabular-nums; }
+    .euro input::-webkit-outer-spin-button, .euro input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .euro input { -moz-appearance: textfield; appearance: textfield; }
+    .chips { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .chip { font: 15px "Bread Body", system-ui; background: var(--paper-main); border: 1px solid var(--paper-2); color: var(--ink); padding: 6px 14px; cursor: pointer; }
+    .chip[aria-pressed="true"] { background: var(--orange-soft); border-color: var(--orange); color: var(--orange); }
+
+    .note { padding: 12px 14px; font-size: 15px; margin: 0 0 18px; border-left: 3px solid var(--grey); background: var(--paper-main); }
+    .note.ok { border-color: var(--green); }
+    .note.warn { border-color: var(--warning); }
+    .note.err { border-color: var(--red); }
+    .summary { background: var(--paper-main); padding: 16px; margin: 4px 0 20px; }
+    .summary p { margin: 0 0 6px; } .summary p:last-child { margin: 0; }
+    .muted { color: var(--grey-2); }
+
+    details { margin: 0 0 20px; border-top: 1px solid var(--paper-1); padding-top: 14px; }
+    summary { cursor: pointer; color: var(--grey-2); font-size: 15px; }
+    details[open] summary { margin-bottom: 16px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+    @media (max-width: 480px) { .grid2 { grid-template-columns: 1fr; } h1 { font-size: 34px; } }
+
+    .balance { font: 900 56px/1 "Bread Display", system-ui, sans-serif; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 4px 0 14px; }
+    .bar { position: relative; height: 10px; background: var(--paper-2); margin-bottom: 8px; }
+    .bar > .fill { position: absolute; inset: 0 auto 0 0; background: var(--orange); transition: width .4s; }
+    .bar > .mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+    .scale { display: flex; justify-content: space-between; font-size: 13px; color: var(--grey-2); margin-bottom: 18px; }
+    .status { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); }
+    .dot.warn { background: var(--warning); } .dot.off { background: var(--grey); }
+    .facts { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; margin: 16px 0 0; font-size: 15px; }
+    .facts dt { color: var(--grey-2); } .facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+    ul.activity { list-style: none; margin: 0; padding: 0; }
+    ul.activity li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--paper-1); font-size: 15px; }
+    ul.activity li:last-child { border-bottom: 0; }
+
+    #msg { min-height: 24px; font-size: 15px; margin: 8px 0 0; }
+    #msg.err { color: var(--red); } #msg.ok { color: var(--green); }
+    .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--orange); text-decoration: underline; cursor: pointer; }
+    footer { max-width: 600px; margin: 0 auto; padding: 0 20px 40px; font-size: 14px; color: var(--grey-2); }
   </style>
 </head>
 <body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><path fill="#ea6023" d="M20 0C31.0457 0 39.9999 8.95421 40 20C40 31.0459 31.0457 40 20 40C8.9543 39.9999 0 31.0458 0 20C8.24632e-05 8.95424 8.95435 5.25753e-05 20 0ZM24.6816 6.58496C20.9513 2.773 14.4934 4.62406 14.0166 10.1357C13.4214 16.4275 8.85619 13.0113 5.46484 16.5107C4.46239 17.6659 3.86527 19.2814 4.06543 20.8008C4.35857 22.914 5.99941 24.7165 8.09277 25.2275C10.4737 25.8629 12.9424 25.5824 13.748 28.5078C14.2079 30.4452 14.0501 32.2355 15.6523 33.7471C18.4496 36.38 23.5172 36.0617 25.332 32.502C25.9642 31.3881 26.0581 30.0724 26.292 28.8398C26.5292 27.5322 27.3122 26.4841 28.543 26.0381C30.2134 25.3804 32.2957 25.4971 33.833 24.417C35.4464 23.3267 36.3142 21.2439 36.0244 19.3301L36.0215 19.3096L36.0225 19.3105C35.7057 17.2422 33.9972 15.5159 32.0381 14.9053C30.8767 14.5176 29.5876 14.545 28.4531 14.0732C27.4295 13.6832 26.7349 12.8319 26.4238 11.791C25.9047 9.94326 26.134 8.10776 24.6816 6.58496ZM19.126 15.4727C23.0544 15.0457 25.7199 17.0824 25.0889 21.1914L25.084 21.2119V21.2109C24.7562 23.108 23.4449 24.3204 21.5674 24.5703C20.4297 24.7495 19.1356 24.7197 18.0146 24.4531C17.4026 24.303 16.8413 24.0578 16.3926 23.6992C14.8397 22.4017 14.5858 19.8311 15.3174 17.999C15.9439 16.4674 17.5071 15.633 19.126 15.4727Z"/></svg>
+    <span>BREAD Card Top-up</span>
+  </div>
+  <div id="account" class="account" hidden></div>
+</header>
+
 <main>
-  <h1>Auto top-up your Rebind card with BREAD</h1>
-  <p class="lede">
-    Set a rule once. When your card's EURe balance falls below your threshold, BREAD from your wallet is
-    redeemed and swapped to EURe on Curve, then sent to your card. Your BREAD stays in your wallet until it's needed.
-  </p>
-
-  <section id="banner" class="err"></section>
-
-  <section>
-    <h2>Wallet</h2>
-    <div class="actions"><button id="connect" class="primary">Connect wallet</button></div>
-    <dl id="walletInfo" hidden>
-      <dt>Account</dt><dd id="account"></dd>
-      <dt>BREAD balance</dt><dd id="breadBal"></dd>
-      <dt>Top-up budget</dt><dd id="allowance"></dd>
-    </dl>
+  <!-- 1. Not connected -->
+  <section id="viewConnect">
+    <h1>Never run dry on your card</h1>
+    <p class="lede">Keep your Rebind card topped up automatically with BREAD. Pick an amount once. When your card runs low, we swap BREAD to euros and refill it.</p>
+    <div class="btn full"><button id="connect">Connect wallet</button></div>
+    <p id="noWallet" class="note warn" hidden>No wallet found. Install Rabby or MetaMask, or open this page in your wallet app's browser.</p>
   </section>
 
-  <section>
-    <h2>Your rule</h2>
-    <label>Rebind card account address (where your card spends EURe from)
-      <input id="card" placeholder="0x…" autocomplete="off" spellcheck="false">
-    </label>
+  <!-- 2. Set up / edit -->
+  <section id="viewSetup" hidden>
+    <h1 id="setupTitle">Set up auto top-up</h1>
+    <p class="lede" id="setupLede">Tell us where your card is and how much you'd like on it.</p>
+
+    <div class="panel">
+      <label class="field">
+        <span>Your Rebind card address</span>
+        <input id="card" placeholder="0x…" autocomplete="off" spellcheck="false" inputmode="text">
+        <small>The account address your card spends from. You'll find it in the Rebind app.</small>
+      </label>
+      <p id="cardCheck" class="note" hidden></p>
+
+      <label class="field">
+        <span>Keep my card at</span>
+        <div class="euro"><input id="amount" type="number" inputmode="decimal" min="1" step="any" value="200"></div>
+        <div class="chips" id="chips">
+          <button type="button" class="chip" data-v="50">€50</button>
+          <button type="button" class="chip" data-v="100">€100</button>
+          <button type="button" class="chip" data-v="200">€200</button>
+          <button type="button" class="chip" data-v="500">€500</button>
+        </div>
+      </label>
+
+      <div class="summary" id="summary"></div>
+      <p id="breadWarn" class="note warn" hidden></p>
+
+      <details id="advanced">
+        <summary>Advanced settings</summary>
+        <div class="grid2">
+          <label class="field"><span>Refill when below (€)</span>
+            <input id="below" type="number" inputmode="decimal" min="0" step="any" placeholder="Half of your amount">
+          </label>
+          <label class="field"><span>Wait between top-ups (hours)</span>
+            <input id="wait" type="number" inputmode="decimal" min="1" step="any" value="1">
+          </label>
+          <label class="field"><span>Max price slippage (%)</span>
+            <input id="slippage" type="number" inputmode="decimal" min="0.3" max="5" step="0.1" value="1">
+          </label>
+          <label class="field"><span>BREAD spending limit</span>
+            <input id="limit" type="number" inputmode="decimal" min="0" step="any" placeholder="No limit">
+          </label>
+        </div>
+        <small class="hint">Your BREAD can only ever be sent to the card address above. The spending limit caps the total BREAD used across all top-ups.</small>
+      </details>
+
+      <div class="btn full"><button id="save">Turn on auto top-up</button></div>
+      <p class="hint" id="steps"></p>
+      <p id="cancelEditWrap" hidden><button class="linkbtn" id="cancelEdit">Cancel</button></p>
+    </div>
+    <p id="revokeWrap" class="hint" hidden>You still have a BREAD approval set from before. <button class="linkbtn" id="revoke">Remove it</button></p>
+  </section>
+
+  <!-- 3. Dashboard -->
+  <section id="viewDash" hidden>
+    <div class="panel">
+      <div class="muted">On your card</div>
+      <div class="balance" id="cardBal">€0.00</div>
+      <div class="bar"><div class="fill" id="barFill"></div><div class="mark" id="barMark"></div></div>
+      <div class="scale"><span>€0</span><span id="scaleMark"></span><span id="scaleTarget"></span></div>
+      <div class="status"><span class="dot" id="dot"></span><span id="statusText"></span></div>
+      <p class="muted" id="statusDetail" style="margin:6px 0 0"></p>
+      <div id="refillWrap" hidden style="margin-top:16px"><div class="btn full"><button id="refill">Refill now</button></div></div>
+      <dl class="facts" id="facts"></dl>
+    </div>
+
+    <div class="panel">
+      <h2>Recent top-ups</h2>
+      <ul class="activity" id="activity"><li class="muted">No top-ups yet.</li></ul>
+    </div>
+
     <div class="row">
-      <label>Top up when card is below (EURe)
-        <input id="threshold" type="number" min="0" step="any" value="50">
-      </label>
-      <label>Refill card up to (EURe)
-        <input id="target" type="number" min="0" step="any" value="200">
-      </label>
-    </div>
-    <div class="row">
-      <label>Max BREAD per top-up
-        <input id="maxBread" type="number" min="0" step="any" value="300">
-      </label>
-      <label>Wait at least (hours)
-        <input id="interval" type="number" min="1" step="any" value="24">
-        <small>Minimum 1 hour</small>
-      </label>
-      <label>Max slippage (%)
-        <input id="slippage" type="number" min="0.3" max="5" step="0.1" value="1">
-        <small>0.3–5%, measured against Curve's oracle price</small>
-      </label>
-    </div>
-    <label>Total BREAD budget (approval)
-      <input id="budget" type="number" min="0" step="any" value="1000">
-      <small>Top-ups stop once this much BREAD has been used. You can raise or revoke it any time.</small>
-    </label>
-    <div class="actions">
-      <button id="approve" disabled>1. Approve budget</button>
-      <button id="save" class="primary" disabled>2. Save rule</button>
+      <div class="btn secondary small"><button id="edit">Change amount</button></div>
+      <div class="btn stroke small"><button id="off">Turn off</button></div>
     </div>
   </section>
 
-  <section>
-    <h2>Status</h2>
-    <dl>
-      <dt>Card balance</dt><dd id="cardBal">–</dd>
-      <dt>Rule</dt><dd id="ruleState">–</dd>
-      <dt>Next top-up</dt><dd id="previewState">–</dd>
-      <dt>Rate (oracle)</dt><dd id="rate">–</dd>
-    </dl>
-    <div class="actions" style="margin-top:12px">
-      <button id="topupNow" disabled>Top up now</button>
-      <button id="stop" disabled>Stop auto top-ups</button>
-      <button id="revoke" disabled>Revoke BREAD approval</button>
-    </div>
-  </section>
-
-  <section>
-    <h2>Activity</h2>
-    <pre id="log">Not connected.</pre>
-  </section>
+  <p id="msg" role="status" aria-live="polite"></p>
 </main>
+
+<footer>
+  <p>Your BREAD stays in your wallet until a refill, and can only ever be sent to your card. Each refill redeems BREAD for xDAI and swaps it to EURe on Curve at the market rate.</p>
+  <p>Contract: <a id="contractLink" target="_blank" rel="noopener"></a> · Gnosis Chain</p>
+</footer>
 
 <script type="module">
   import {
-    createPublicClient, createWalletClient, custom, http, parseAbi,
-    formatUnits, parseUnits, isAddress, getAddress, maxUint256, gnosis,
+    createPublicClient, createWalletClient, custom, http, parseAbi, parseAbiItem,
+    formatUnits, parseUnits, isAddress, getAddress, maxUint256, encodeFunctionData, gnosis,
   } from "./vendor/viem.js";
 
-  // Set after deployment, or open the page with ?contract=0x…
+  // ---------------------------------------------------------------- config
   const DEFAULT_TOPUP_ADDRESS = "0xE4f63098e48D72c9831e974284C0E377F7098772";
+  const DEPLOY_BLOCK = 49699176n;
   const BREAD = "0xa555d5344f6FB6c65da19e403Cb4c1eC4a1a5Ee3";
   const EURE = "0x420CA0f9B9b604cE0fd9C18EF134C705e5Fa3430";
+
+  // Consumer defaults (all adjustable under "Advanced settings").
+  const DEFAULTS = {
+    belowRatio: 0.5,       // refill when the card drops below half the amount
+    waitHours: 1,          // contract minimum
+    slippagePct: 1,        // ~10x the pool fees; tolerates normal EUR/USD moves vs. the oracle
+    capHeadroom: 1.1,      // per-top-up cap covers a full refill from €0, plus 10%
+  };
 
   const erc20 = parseAbi([
     "function balanceOf(address) view returns (uint256)",
@@ -141,124 +239,315 @@
     "function preview(address user) view returns (uint8 status, uint256 breadIn, uint256 minEureOut)",
     "function oracleEurePerXdai() view returns (uint256)",
   ]);
-  const STATUS = ["Ready", "Not configured", "Card above threshold", "Cooling down", "No BREAD available (balance or budget is 0)"];
-
-  const $ = (id) => document.getElementById(id);
-  const fmt = (v, d = 2) => Number(formatUnits(v, 18)).toLocaleString(undefined, { maximumFractionDigits: d });
-  const log = (msg) => { $("log").textContent = `${new Date().toLocaleTimeString()}  ${msg}\n` + $("log").textContent.replace("Not connected.", ""); };
+  const toppedUpEvent = parseAbiItem("event ToppedUp(address indexed user, address indexed card, address indexed caller, uint256 breadIn, uint256 eureOut)");
+  const Status = { Ready: 0, NotConfigured: 1, AboveThreshold: 2, CoolingDown: 3, NoBread: 4 };
 
   const query = new URLSearchParams(location.search);
-  const param = query.get("contract");
-  const TOPUP = param && isAddress(param) ? getAddress(param) : DEFAULT_TOPUP_ADDRESS;
-
-  // ?rpc= lets you point reads at a local fork during development.
+  const TOPUP = isAddress(query.get("contract") ?? "") ? getAddress(query.get("contract")) : DEFAULT_TOPUP_ADDRESS;
   const publicClient = createPublicClient({ chain: gnosis, transport: http(query.get("rpc") || undefined) });
-  let wallet, account;
 
-  if (!TOPUP) {
-    $("banner").style.display = "block";
-    $("banner").textContent = "No contract address configured. Open this page with ?contract=0x… (the deployed BreadCardTopUp address).";
-  }
+  // ---------------------------------------------------------------- helpers
+  const $ = (id) => document.getElementById(id);
+  const show = (id, on = true) => { $(id).hidden = !on; };
+  const ZERO = "0x0000000000000000000000000000000000000000";
+  const eur = (wei) => new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR" }).format(Number(formatUnits(wei, 18)));
+  const eurShort = (wei) => new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(Number(formatUnits(wei, 18)));
+  const bread = (wei, d = 1) => `${Number(formatUnits(wei, 18)).toLocaleString(undefined, { maximumFractionDigits: d })} BREAD`;
+  const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+  const num = (id) => { const v = $(id).value.trim(); return v === "" ? null : Number(v); };
+  const toWei = (n) => parseUnits(String(Math.max(0, n)), 18);
+  const say = (text, kind = "") => { $("msg").textContent = text; $("msg").className = kind; };
+  const errText = (e) => (e?.shortMessage || e?.details || e?.message || String(e)).replace(/^.*?reverted.*?:\s*/i, "");
 
-  async function connect() {
-    if (!window.ethereum) { log("No browser wallet found."); return; }
-    wallet = createWalletClient({ chain: gnosis, transport: custom(window.ethereum) });
-    [account] = await wallet.requestAddresses();
-    try { await wallet.switchChain({ id: gnosis.id }); }
-    catch { await wallet.addChain({ chain: gnosis }); }
-    $("walletInfo").hidden = false;
-    $("account").textContent = account;
-    $("connect").textContent = "Connected";
-    $("connect").disabled = true;
-    for (const id of ["approve", "save", "stop", "revoke", "topupNow"]) $(id).disabled = !TOPUP;
-    log(`Connected ${account}`);
-    await refresh(true);
-  }
+  $("contractLink").href = `https://gnosis.blockscout.com/address/${TOPUP}`;
+  $("contractLink").textContent = short(TOPUP);
 
-  async function refresh(fillForm = false) {
-    if (!account || !TOPUP) return;
-    const [bal, allowance, cfg, preview, rate] = await Promise.all([
+  // ---------------------------------------------------------------- state
+  let wallet, account, canBatch = false, editing = false;
+  let s = null; // latest onchain snapshot
+
+  async function load() {
+    const [breadBal, allowance, cfg, preview, rate] = await Promise.all([
       publicClient.readContract({ address: BREAD, abi: erc20, functionName: "balanceOf", args: [account] }),
       publicClient.readContract({ address: BREAD, abi: erc20, functionName: "allowance", args: [account, TOPUP] }),
       publicClient.readContract({ address: TOPUP, abi: topUpAbi, functionName: "configs", args: [account] }),
       publicClient.readContract({ address: TOPUP, abi: topUpAbi, functionName: "preview", args: [account] }),
       publicClient.readContract({ address: TOPUP, abi: topUpAbi, functionName: "oracleEurePerXdai" }),
     ]);
-    const [card, threshold, target, maxBread, interval, slip, last] = cfg;
-    const configured = card !== "0x0000000000000000000000000000000000000000";
-
-    $("breadBal").textContent = `${fmt(bal)} BREAD`;
-    $("allowance").textContent = allowance === maxUint256 ? "Unlimited" : `${fmt(allowance)} BREAD`;
-    $("rate").textContent = `1 BREAD ≈ ${fmt(rate, 4)} EURe`;
-
-    if (configured) {
-      const cardBal = await publicClient.readContract({ address: EURE, abi: erc20, functionName: "balanceOf", args: [card] });
-      $("cardBal").textContent = `${fmt(cardBal)} EURe`;
-      $("ruleState").innerHTML = `<span class="pill ok">Active</span> below ${fmt(threshold)} → refill to ${fmt(target)} EURe` +
-        (last ? `, last top-up ${new Date(Number(last) * 1000).toLocaleString()}` : "");
-      if (fillForm) {
-        $("card").value = card;
-        $("threshold").value = formatUnits(threshold, 18);
-        $("target").value = formatUnits(target, 18);
-        $("maxBread").value = formatUnits(maxBread, 18);
-        $("interval").value = Number(interval) / 3600;
-        $("slippage").value = Number(slip) / 100;
-      }
-    } else {
-      $("cardBal").textContent = "–";
-      $("ruleState").innerHTML = `<span class="pill warn">No rule saved</span>`;
-    }
-
-    const [status, breadIn, minOut] = preview;
-    $("previewState").innerHTML = status === 0
-      ? `<span class="pill ok">Due now</span> spends ${fmt(breadIn)} BREAD for at least ${fmt(minOut)} EURe`
-      : STATUS[status];
-    $("topupNow").disabled = status !== 0;
+    const [card, threshold, target, maxBread, minInterval, slippageBps, lastTopUp] = cfg;
+    const configured = card !== ZERO;
+    const cardBal = configured
+      ? await publicClient.readContract({ address: EURE, abi: erc20, functionName: "balanceOf", args: [card] })
+      : 0n;
+    s = { breadBal, allowance, configured, card, threshold, target, maxBread, minInterval, slippageBps, lastTopUp,
+          status: preview[0], breadIn: preview[1], minOut: preview[2], rate, cardBal };
   }
 
-  async function send(label, request) {
+  // BREAD needed for `eureWei` at the oracle rate.
+  const breadFor = (eureWei) => (eureWei * 10n ** 18n + s.rate - 1n) / s.rate;
+
+  // ---------------------------------------------------------------- render
+  function render() {
+    show("viewConnect", !account);
+    show("viewSetup", !!account && (!s?.configured || editing));
+    show("viewDash", !!account && s?.configured && !editing);
+    if (!account || !s) return;
+    if (s.configured && !editing) renderDash(); else renderSetup();
+  }
+
+  function setupParams() {
+    const amount = num("amount");
+    const below = num("below");
+    const target = amount && amount > 0 ? toWei(amount) : 0n;
+    const threshold = below != null ? toWei(below) : toWei((amount || 0) * DEFAULTS.belowRatio);
+    const waitHours = Math.max(1, num("wait") ?? DEFAULTS.waitHours);
+    const slipBps = Math.round((num("slippage") ?? DEFAULTS.slippagePct) * 100);
+    const maxBread = target ? (breadFor(target) * BigInt(Math.round(DEFAULTS.capHeadroom * 100))) / 100n : 0n;
+    const limit = num("limit");
+    return { amount, target, threshold, waitSecs: Math.round(waitHours * 3600), slipBps, maxBread,
+             approval: limit != null ? toWei(limit) : maxUint256 };
+  }
+
+  function needsApproval(p) {
+    return p.approval === maxUint256 ? s.allowance < maxUint256 / 2n : s.allowance !== p.approval;
+  }
+
+  function renderSetup() {
+    $("setupTitle").textContent = editing ? "Change your top-up" : "Set up auto top-up";
+    $("setupLede").textContent = editing ? "Update your amount or card. Your current rule stays on until you save." : "Tell us where your card is and how much you'd like on it.";
+    $("save").textContent = editing ? "Save changes" : "Turn on auto top-up";
+    show("cancelEditWrap", editing);
+    show("revokeWrap", !s.configured && s.allowance > 0n);
+
+    const p = setupParams();
+    document.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(Number(c.dataset.v) === p.amount)));
+
+    if (!p.target) { $("summary").innerHTML = `<p class="muted">Enter how much you'd like to keep on your card.</p>`; show("breadWarn", false); return; }
+    const fullRefill = breadFor(p.target);
+    $("summary").innerHTML = `
+      <p>When your card drops below <b>${eur(p.threshold)}</b>, we'll refill it to <b>${eur(p.target)}</b>.</p>
+      <p class="muted">A refill from empty uses about ${bread(fullRefill, 0)} (1 BREAD ≈ ${eur(s.rate)}). You have ${bread(s.breadBal)}.</p>`;
+
+    let warn = "";
+    if (p.threshold >= p.target) warn = "The refill point must be lower than your amount.";
+    else if (s.breadBal === 0n) warn = "You don't have any BREAD in this wallet yet. Auto top-up will start working once you do.";
+    else if (s.breadBal < fullRefill) warn = `You have enough BREAD for about ${eur(s.breadBal * s.rate / 10n ** 18n)} of refills. Top-ups will use what's there.`;
+    $("breadWarn").textContent = warn;
+    show("breadWarn", !!warn);
+
+    const approve = needsApproval(p);
+    $("steps").textContent = !approve || canBatch ? "One confirmation in your wallet." : "Two confirmations in your wallet: allow BREAD, then save.";
+  }
+
+  function renderDash() {
+    const { cardBal, target, threshold } = s;
+    $("cardBal").textContent = eur(cardBal);
+    const pct = (x) => `${Math.min(100, Number((x * 10000n) / (target || 1n)) / 100)}%`;
+    $("barFill").style.width = pct(cardBal);
+    $("barMark").style.left = pct(threshold);
+    $("scaleMark").textContent = `refill below ${eurShort(threshold)}`;
+    $("scaleTarget").textContent = eurShort(target);
+
+    const fullRefill = breadFor(target);
+    let dot = "", text = "Auto top-up is on", detail = `We'll refill your card to ${eur(target)} when it drops below ${eur(threshold)}.`, canRefill = false;
+    if (s.status === Status.Ready) {
+      dot = "warn"; text = "Your card is low";
+      detail = `A refill of about ${eur(s.minOut * 10000n / BigInt(10000 - s.slippageBps))} is due.`;
+      canRefill = true;
+    } else if (s.status === Status.CoolingDown) {
+      const next = new Date((Number(s.lastTopUp) + Number(s.minInterval)) * 1000);
+      dot = "warn"; text = "Refill paused briefly";
+      detail = `Your card was just topped up. The next refill can happen after ${next.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`;
+    } else if (s.status === Status.NoBread) {
+      dot = "off"; text = "Top-ups are paused";
+      detail = s.breadBal === 0n ? "There's no BREAD left in your wallet. Add BREAD to resume." : "Your BREAD spending limit is used up. Raise it to resume.";
+    }
+    $("dot").className = `dot ${dot}`;
+    $("statusText").textContent = text;
+    $("statusDetail").textContent = detail;
+    show("refillWrap", canRefill);
+
+    const limit = s.allowance >= maxUint256 / 2n ? "No limit" : bread(s.allowance);
+    $("facts").innerHTML = `
+      <dt>Card</dt><dd><a href="https://gnosis.blockscout.com/address/${s.card}" target="_blank" rel="noopener">${short(s.card)}</a></dd>
+      <dt>BREAD in your wallet</dt><dd>${bread(s.breadBal)}</dd>
+      <dt>Full refill uses about</dt><dd>${bread(fullRefill, 0)}</dd>
+      <dt>Spending limit left</dt><dd>${limit}${s.allowance < maxUint256 / 2n && s.allowance < fullRefill ? ` · <button class="linkbtn" id="raise">Remove limit</button>` : ""}</dd>`;
+    $("raise")?.addEventListener("click", () => run("Removing limit", [approveCall(maxUint256)]));
+  }
+
+  async function loadActivity() {
     try {
-      log(`${label}: confirm in your wallet…`);
-      const { request: req } = await publicClient.simulateContract({ account, ...request });
-      const hash = await wallet.writeContract(req);
-      log(`${label}: sent ${hash}`);
-      const r = await publicClient.waitForTransactionReceipt({ hash });
-      log(`${label}: ${r.status === "success" ? "confirmed" : "FAILED"} (https://gnosisscan.io/tx/${hash})`);
+      const logs = await publicClient.getLogs({ address: TOPUP, event: toppedUpEvent, args: { user: account }, fromBlock: DEPLOY_BLOCK });
+      const recent = logs.slice(-5).reverse();
+      if (!recent.length) return;
+      const blocks = await Promise.all(recent.map((l) => publicClient.getBlock({ blockNumber: l.blockNumber })));
+      $("activity").innerHTML = recent.map((l, i) => {
+        const when = new Date(Number(blocks[i].timestamp) * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+        return `<li><span>${when}</span><span><b>+${eur(l.args.eureOut)}</b> <span class="muted">for ${bread(l.args.breadIn)}</span> <a href="https://gnosis.blockscout.com/tx/${l.transactionHash}" target="_blank" rel="noopener">↗</a></span></li>`;
+      }).join("");
+    } catch { /* activity is optional; some RPCs limit log ranges */ }
+  }
+
+  async function refresh() {
+    if (!account) return render();
+    await load();
+    render();
+    if (s.configured && !editing) loadActivity();
+  }
+
+  // ---------------------------------------------------------------- card check
+  let cardTimer;
+  async function checkCard() {
+    const v = $("card").value.trim();
+    const el = $("cardCheck");
+    if (!v) { show("cardCheck", false); return; }
+    if (!isAddress(v)) { el.className = "note err"; el.textContent = "That doesn't look like a valid address."; show("cardCheck"); return; }
+    const addr = getAddress(v);
+    if (addr === getAddress(account)) {
+      el.className = "note warn"; el.textContent = "This is the wallet you're connected with, not a card account. Paste your Rebind card's address."; show("cardCheck"); return;
+    }
+    try {
+      const [code, bal] = await Promise.all([
+        publicClient.getCode({ address: addr }),
+        publicClient.readContract({ address: EURE, abi: erc20, functionName: "balanceOf", args: [addr] }),
+      ]);
+      if (code && code !== "0x") { el.className = "note ok"; el.textContent = `Card account found · ${eur(bal)} on it now.`; }
+      else { el.className = "note warn"; el.textContent = "This address isn't a smart account. Rebind card accounts are, so double-check you copied the right one."; }
+      show("cardCheck");
+    } catch { show("cardCheck", false); }
+  }
+
+  // ---------------------------------------------------------------- transactions
+  const approveCall = (amount) => ({ to: BREAD, data: encodeFunctionData({ abi: erc20, functionName: "approve", args: [TOPUP, amount] }) });
+  const topUpCall = (fn, args = []) => ({ to: TOPUP, data: encodeFunctionData({ abi: topUpAbi, functionName: fn, args }) });
+
+  async function detectBatching() {
+    try {
+      const caps = await wallet.getCapabilities({ account, chainId: gnosis.id });
+      canBatch = ["supported", "ready"].includes(caps?.atomic?.status) || caps?.atomicBatch?.supported === true;
+    } catch { canBatch = false; }
+  }
+
+  function setBusy(on) {
+    document.querySelectorAll("main button").forEach((b) => { if (on) { b.dataset.was = b.disabled; b.disabled = true; } else { b.disabled = b.dataset.was === "true"; } });
+  }
+
+  async function sendOne(call, label) {
+    say(label);
+    // Pad the estimate: a top-up's last step (resetting its reentrancy guard) needs a little gas
+    // headroom, and a tight estimate can run out right at the end. Unused gas isn't charged.
+    const estimate = await publicClient.estimateGas({ account, to: call.to, data: call.data });
+    const hash = await wallet.sendTransaction({ account, chain: gnosis, to: call.to, data: call.data, gas: (estimate * 125n) / 100n });
+    say(`${label.replace(/…$/, "")} — waiting for confirmation…`);
+    const r = await publicClient.waitForTransactionReceipt({ hash });
+    if (r.status !== "success") throw new Error("Transaction failed");
+  }
+
+  // Runs one or more calls: as one batch where the wallet supports it, otherwise one by one.
+  async function run(what, calls) {
+    setBusy(true);
+    try {
+      // Simulate everything first so errors show before the wallet pops up.
+      for (const c of calls.length === 1 ? calls : []) await publicClient.call({ account, to: c.to, data: c.data });
+
+      let done = false;
+      if (calls.length > 1 && canBatch) {
+        try {
+          say("Confirm in your wallet…");
+          const { id } = await wallet.sendCalls({ account, chain: gnosis, calls, forceAtomic: true });
+          say(`${what}…`);
+          const res = await wallet.waitForCallsStatus({ id, timeout: 180_000 });
+          if (res.status !== "success") throw new Error("Transaction failed");
+          done = true;
+        } catch (e) {
+          if (e?.code === 4001 || /reject|denied/i.test(e?.message)) throw e;
+          canBatch = false; // wallet said it could batch but couldn't; fall back
+        }
+      }
+      if (!done) {
+        for (let i = 0; i < calls.length; i++) {
+          await sendOne(calls[i], calls.length > 1 ? `Confirm ${i + 1} of ${calls.length} in your wallet…` : "Confirm in your wallet…");
+        }
+      }
+      editing = false;
       await refresh();
+      say(`${what} — done.`, "ok");
     } catch (e) {
-      log(`${label}: ${e.shortMessage ?? e.message}`);
+      say(e?.code === 4001 || /reject|denied/i.test(e?.message) ? "Cancelled in your wallet." : `Couldn't complete: ${errText(e)}`, "err");
+    } finally {
+      setBusy(false);
+      render();
     }
   }
 
-  const units = (id) => parseUnits(String($(id).value || "0"), 18);
+  // ---------------------------------------------------------------- actions
+  async function connect() {
+    if (!window.ethereum) { show("noWallet"); return; }
+    wallet = createWalletClient({ chain: gnosis, transport: custom(window.ethereum) });
+    try {
+      [account] = await wallet.requestAddresses();
+      try { await wallet.switchChain({ id: gnosis.id }); }
+      catch { await wallet.addChain({ chain: gnosis }); }
+    } catch (e) { say("Couldn't connect to your wallet.", "err"); account = undefined; return; }
+    $("account").textContent = short(account);
+    show("account");
+    await detectBatching();
+    say("");
+    await refresh();
+  }
 
   $("connect").onclick = connect;
+  window.ethereum?.on?.("accountsChanged", () => location.reload());
+  window.ethereum?.on?.("chainChanged", () => location.reload());
 
-  $("approve").onclick = () => send("Approve budget", {
-    address: BREAD, abi: erc20, functionName: "approve", args: [TOPUP, units("budget")],
-  });
+  $("card").addEventListener("input", () => { clearTimeout(cardTimer); cardTimer = setTimeout(checkCard, 350); });
+  for (const id of ["amount", "below", "wait", "slippage", "limit"]) $(id).addEventListener("input", renderSetup);
+  $("chips").addEventListener("click", (e) => { const v = e.target.dataset?.v; if (v) { $("amount").value = v; renderSetup(); } });
 
   $("save").onclick = () => {
-    const card = $("card").value.trim();
-    if (!isAddress(card)) return log("Enter a valid card account address.");
-    if (getAddress(card) === getAddress(account) && !confirm("The card address is your connected wallet. Continue?")) return;
-    const threshold = units("threshold"), target = units("target");
-    if (threshold > target) return log("Threshold must not be above the refill target.");
-    const hours = Number($("interval").value);
-    const slip = Math.round(Number($("slippage").value) * 100);
-    if (hours < 1) return log("Minimum wait is 1 hour.");
-    if (slip < 30 || slip > 500) return log("Slippage must be between 0.3% and 5%.");
-    send("Save rule", {
-      address: TOPUP, abi: topUpAbi, functionName: "setConfig",
-      args: [getAddress(card), threshold, target, units("maxBread"), Math.round(hours * 3600), slip],
-    });
+    const cardRaw = $("card").value.trim();
+    if (!isAddress(cardRaw)) { say("Enter your Rebind card address.", "err"); $("card").focus(); return; }
+    const card = getAddress(cardRaw);
+    if (card === getAddress(account)) { say("That's your wallet address, not your card's.", "err"); return; }
+    const p = setupParams();
+    if (!p.target) { say("Enter an amount.", "err"); return; }
+    if (p.threshold >= p.target) { say("The refill point must be lower than your amount.", "err"); return; }
+    if (p.slipBps < 30 || p.slipBps > 500) { say("Slippage must be between 0.3% and 5%.", "err"); return; }
+    const calls = [];
+    if (needsApproval(p)) calls.push(approveCall(p.approval));
+    calls.push(topUpCall("setConfig", [card, p.threshold, p.target, p.maxBread, p.waitSecs, p.slipBps]));
+    run(editing ? "Saving changes" : "Turning on auto top-up", calls);
   };
 
-  $("topupNow").onclick = () => send("Top up", { address: TOPUP, abi: topUpAbi, functionName: "topUp", args: [account] });
-  $("stop").onclick = () => send("Stop auto top-ups", { address: TOPUP, abi: topUpAbi, functionName: "clearConfig" });
-  $("revoke").onclick = () => send("Revoke approval", { address: BREAD, abi: erc20, functionName: "approve", args: [TOPUP, 0n] });
+  $("edit").onclick = () => {
+    editing = true;
+    $("card").value = s.card;
+    $("amount").value = formatUnits(s.target, 18);
+    // Only fill advanced fields that differ from the defaults, so the form stays simple.
+    const defBelow = toWei(Number(formatUnits(s.target, 18)) * DEFAULTS.belowRatio);
+    $("below").value = s.threshold === defBelow ? "" : formatUnits(s.threshold, 18);
+    $("wait").value = Number(s.minInterval) / 3600;
+    $("slippage").value = Number(s.slippageBps) / 100;
+    $("limit").value = s.allowance >= maxUint256 / 2n ? "" : formatUnits(s.allowance, 18);
+    $("advanced").open = $("below").value !== "" || Number(s.minInterval) !== 3600 || Number(s.slippageBps) !== 100 || $("limit").value !== "";
+    render();
+    checkCard();
+    say("");
+  };
+  $("cancelEdit").onclick = () => { editing = false; say(""); render(); };
 
-  setInterval(() => refresh().catch(() => {}), 30_000);
+  $("refill").onclick = () => run("Refilling your card", [topUpCall("topUp", [account])]);
+  $("off").onclick = () => {
+    if (!confirm("Turn off auto top-up? Your card won't be refilled anymore.")) return;
+    const calls = [topUpCall("clearConfig")];
+    if (canBatch && s.allowance > 0n) calls.push(approveCall(0n)); // also remove the approval when it's free to do so
+    run("Turning off auto top-up", calls);
+  };
+  $("revoke").onclick = () => run("Removing BREAD approval", [approveCall(0n)]);
+
+  setInterval(() => { if (account && !editing && document.visibilityState === "visible") refresh().catch(() => {}); }, 30_000);
+  render();
 </script>
 </body>
 </html>

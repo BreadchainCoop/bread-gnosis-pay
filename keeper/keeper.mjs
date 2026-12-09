@@ -73,7 +73,10 @@ async function tick() {
       args: [due],
       account: walletClient.account,
     });
-    const hash = await walletClient.writeContract(request);
+    // Pad the estimate by 25%: a tight limit can run out on the final reentrancy-guard reset.
+    // Unused gas isn't charged.
+    const estimate = await publicClient.estimateContractGas({ ...request, account: walletClient.account });
+    const hash = await walletClient.writeContract({ ...request, gas: (estimate * 125n) / 100n });
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
     log(`topUpMany ${hash} status=${receipt.status} gasUsed=${receipt.gasUsed}`);
     for (const ev of parseEventLogs({ abi, logs: receipt.logs })) {
