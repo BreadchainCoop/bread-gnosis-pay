@@ -1,0 +1,18 @@
+{
+  "name": "bread-card-topup-keeper-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker that tops up Rebind cards from BREAD on a schedule.",
+  "scripts": {
+    "build": "esbuild src/index.js --bundle --format=esm --platform=browser --conditions=workerd,worker,browser --minify --outfile=dist/index.js",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "viem": "2.58.10"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "wrangler": "^4.0.0"
+  }
+}

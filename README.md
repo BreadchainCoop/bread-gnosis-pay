@@ -97,6 +97,33 @@ For local testing against an `anvil --fork-url … --chain-id 100` fork, add `&r
 All rules are enforced onchain, so the keeper only pays gas. It can't move funds a user did not agree to.
 A top-up costs about 650k gas.
 
+### Live: Cloudflare Worker (`keeper-worker/`)
+
+The production keeper is a Cloudflare Worker, `bread-topup-keeper`, that runs every 5 minutes. On each run it
+calls `checkerRange` and sends a `topUpMany` for any cards that are due, with gas estimates padded by 25%.
+
+- **Status:** `GET /` on the Worker returns read-only JSON with the keeper address, its xDAI balance (and a
+  low-gas flag under 0.1 xDAI), the number of configured users and who is due now. It never sends
+  transactions.
+- **Keeper wallet:** `0xAa0543F29AEB67036e009034130395A3E5130497`. It holds only xDAI for gas. Its key is the
+  Worker secret `KEEPER_PRIVATE_KEY`, and no other copy is kept. To rotate it, set a new secret and fund the
+  new address.
+
+```bash
+cd keeper-worker && npm install
+```
+
+```bash
+npx wrangler secret put KEEPER_PRIVATE_KEY
+```
+
+```bash
+npm run deploy
+```
+
+To test locally against an anvil fork, run `npx wrangler dev --test-scheduled --var GNOSIS_RPC_URL:http://127.0.0.1:8545`
+with the key in `.dev.vars`, then `curl "http://127.0.0.1:8787/__scheduled?cron=*/5+*+*+*+*"`.
+
 ### Option A: Gelato Automate (no server)
 
 The contract is a Gelato resolver. Create a task in the Gelato app on Gnosis Chain:

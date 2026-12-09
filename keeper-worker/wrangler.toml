@@ -1,0 +1,16 @@
+name = "bread-topup-keeper"
+main = "dist/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Every 5 minutes. Each card can only be topped up once an hour, so this is plenty.
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+TOPUP_ADDRESS = "0xE4f63098e48D72c9831e974284C0E377F7098772"
+GNOSIS_RPC_URL = "https://rpc.gnosischain.com"
+PAGE_SIZE = "200"
+
+# Secret (set with `wrangler secret put KEEPER_PRIVATE_KEY`): key of a wallet that only holds
+# a little xDAI for gas. It cannot move anyone's BREAD; all rules are enforced onchain.
