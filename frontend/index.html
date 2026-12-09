@@ -244,7 +244,10 @@
   const toppedUpEvent = parseAbiItem("event ToppedUp(address indexed user, address indexed card, address indexed caller, uint256 breadIn, uint256 eureOut)");
   const Status = { Ready: 0, NotConfigured: 1, AboveThreshold: 2, CoolingDown: 3, NoBread: 4 };
 
-  const query = new URLSearchParams(location.search);
+  // ?contract= / ?rpc= overrides are for local development only. On the live site a link could
+  // otherwise point the page at an attacker's contract and ask for an unlimited BREAD approval.
+  const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) || location.protocol === "file:";
+  const query = isLocal ? new URLSearchParams(location.search) : new URLSearchParams();
   const TOPUP = isAddress(query.get("contract") ?? "") ? getAddress(query.get("contract")) : DEFAULT_TOPUP_ADDRESS;
   const publicClient = createPublicClient({ chain: gnosis, transport: http(query.get("rpc") || undefined) });
 
