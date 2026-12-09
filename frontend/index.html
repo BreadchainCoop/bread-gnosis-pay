@@ -447,8 +447,12 @@
         publicClient.readContract({ address: addr, abi: safeAbi, functionName: "getOwners" }).catch(() => null),
       ]);
       const isOwner = owners?.some((o) => o.toLowerCase() === account.toLowerCase());
+      // Gnosis Pay accounts (Rebind included) have a single placeholder owner, 0x…02, and are
+      // controlled through a Delay module, usually by a signer other than the BREAD wallet.
+      const isGnosisPay = owners?.length === 1 && BigInt(owners[0]) === 2n;
       if (!code || code === "0x") { el.className = "note warn"; el.textContent = "This address isn't a smart account. Rebind card accounts are, so double-check you copied the right one."; }
       else if (!owners) { el.className = "note warn"; el.textContent = "This contract isn't a Safe account. Rebind card accounts are, so double-check you copied the right one."; }
+      else if (isGnosisPay) { el.className = "note ok"; el.textContent = `Gnosis Pay card account found · ${eur(bal)} on it now. Check it matches the address in your Rebind app.`; }
       else if (isOwner) { el.className = "note ok"; el.textContent = `Card account found · you're an owner · ${eur(bal)} on it now.`; }
       else { el.className = "note warn"; el.textContent = `Card account found (${eur(bal)} on it), but the wallet you're connected with isn't one of its owners. Make sure it's your card.`; }
       show("cardCheck");
