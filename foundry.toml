@@ -2,11 +2,20 @@
 src = "src"
 out = "out"
 libs = ["lib"]
-solc_version = "0.8.20"
-build_info = true
-extra_output = ["storageLayout"]
+solc_version = "0.8.24"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 10_000
+remappings = [
+  "forge-std/=lib/forge-std/src/",
+  "openzeppelin-contracts/=lib/openzeppelin-contracts/",
+]
+
 [rpc_endpoints]
-sepolia = "QUICKNODE_ENDPOINT_URL"
+gnosis = "${GNOSIS_RPC_URL}"
+
 [fuzz]
 runs = 256
-# See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
+
+[lint]
+lint_on_build = false

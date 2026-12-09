@@ -1,91 +1,264 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <title>Bread2Gnosis Swap</title>
-    <script src="ethers-5.2.umd.min.js" type="application/javascript"></script>
-    <script src="ABI_Bread2GnosisPay.js"></script>
-    <script src="ABI_Bread.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BREAD → Rebind card auto top-up</title>
+  <style>
+    :root {
+      --bg: #f6f3ee; --card: #fff; --ink: #1d1b19; --muted: #6b655d; --line: #e4ded5;
+      --accent: #e8730c; --accent-ink: #fff; --ok: #2f7d4f; --warn: #a15c00; --err: #b3261e;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #161412; --card: #201d1a; --ink: #f1ece6; --muted: #a39b91; --line: #37322c; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+    main { max-width: 640px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { font-size: 24px; margin: 0 0 4px; }
+    h2 { font-size: 16px; margin: 0 0 12px; }
+    p.lede { color: var(--muted); margin: 0 0 24px; }
+    section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .row > label { flex: 1 1 180px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+    label input { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; font: inherit; color: var(--ink);
+      background: transparent; border: 1px solid var(--line); border-radius: 8px; font-variant-numeric: tabular-nums; }
+    label small { display: block; margin-top: 3px; }
+    button { font: inherit; font-weight: 600; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--line);
+      background: transparent; color: var(--ink); cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    button:disabled { opacity: .5; cursor: default; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+    dt { color: var(--muted); }
+    dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-all; }
+    .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid currentColor; }
+    .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
+    #log { font: 12px/1.5 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; margin: 0; }
+    #banner { display: none; }
+    a { color: var(--accent); }
+  </style>
 </head>
 <body>
+<main>
+  <h1>Auto top-up your Rebind card with BREAD</h1>
+  <p class="lede">
+    Set a rule once. When your card's EURe balance falls below your threshold, BREAD from your wallet is
+    redeemed and swapped to EURe on Curve, then sent to your card. Your BREAD stays in your wallet until it's needed.
+  </p>
 
-<h2>Bread2Gnosis Token Swap</h2>
+  <section id="banner" class="err"></section>
 
-<div>
-    <label for="amount">Gnosis Pay address:</label>
-    <input type="text" id="safeWallet" placeholder="0xGnosisPayAddress">
-</div>
-<div>
-    <label for="amount"><a href="https://breadchain.xyz">BREAD</a> amount to redeem:</label>
-    <input type="text" id="amount" placeholder="1.0" oninput="calculateMinDy()">
-</div>
-<div>
-    <label for="minDy">Minimum accepted GBPe after slippage:</label>
-    <input type="text" id="minDy" placeholder="0.97" readonly>
-</div>
+  <section>
+    <h2>Wallet</h2>
+    <div class="actions"><button id="connect" class="primary">Connect wallet</button></div>
+    <dl id="walletInfo" hidden>
+      <dt>Account</dt><dd id="account"></dd>
+      <dt>BREAD balance</dt><dd id="breadBal"></dd>
+      <dt>Top-up budget</dt><dd id="allowance"></dd>
+    </dl>
+  </section>
 
-<script>
-function calculateMinDy() {
-    const amount = document.getElementById('amount').value;
-    const minDyInput = document.getElementById('minDy');
-    minDyInput.value = (parseFloat(amount) * 0.97).toFixed(2);
-}
-</script>
-<button id="swapButton">Swap and Transfer</button>
+  <section>
+    <h2>Your rule</h2>
+    <label>Rebind card account address (where your card spends EURe from)
+      <input id="card" placeholder="0x…" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="row">
+      <label>Top up when card is below (EURe)
+        <input id="threshold" type="number" min="0" step="any" value="50">
+      </label>
+      <label>Refill card up to (EURe)
+        <input id="target" type="number" min="0" step="any" value="200">
+      </label>
+    </div>
+    <div class="row">
+      <label>Max BREAD per top-up
+        <input id="maxBread" type="number" min="0" step="any" value="300">
+      </label>
+      <label>Wait at least (hours)
+        <input id="interval" type="number" min="1" step="any" value="24">
+        <small>Minimum 1 hour</small>
+      </label>
+      <label>Max slippage (%)
+        <input id="slippage" type="number" min="0.3" max="5" step="0.1" value="1">
+        <small>0.3–5%, measured against Curve's oracle price</small>
+      </label>
+    </div>
+    <label>Total BREAD budget (approval)
+      <input id="budget" type="number" min="0" step="any" value="1000">
+      <small>Top-ups stop once this much BREAD has been used. You can raise or revoke it any time.</small>
+    </label>
+    <div class="actions">
+      <button id="approve" disabled>1. Approve budget</button>
+      <button id="save" class="primary" disabled>2. Save rule</button>
+    </div>
+  </section>
 
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-    if (typeof window.ethereum !== 'undefined') {
-        console.log('Found Web3 provider.');
+  <section>
+    <h2>Status</h2>
+    <dl>
+      <dt>Card balance</dt><dd id="cardBal">–</dd>
+      <dt>Rule</dt><dd id="ruleState">–</dd>
+      <dt>Next top-up</dt><dd id="previewState">–</dd>
+      <dt>Rate (oracle)</dt><dd id="rate">–</dd>
+    </dl>
+    <div class="actions" style="margin-top:12px">
+      <button id="topupNow" disabled>Top up now</button>
+      <button id="stop" disabled>Stop auto top-ups</button>
+      <button id="revoke" disabled>Revoke BREAD approval</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Activity</h2>
+    <pre id="log">Not connected.</pre>
+  </section>
+</main>
+
+<script type="module">
+  import {
+    createPublicClient, createWalletClient, custom, http, parseAbi,
+    formatUnits, parseUnits, isAddress, getAddress, maxUint256, gnosis,
+  } from "./vendor/viem.js";
+
+  // Set after deployment, or open the page with ?contract=0x…
+  const DEFAULT_TOPUP_ADDRESS = "";
+  const BREAD = "0xa555d5344f6FB6c65da19e403Cb4c1eC4a1a5Ee3";
+  const EURE = "0x420CA0f9B9b604cE0fd9C18EF134C705e5Fa3430";
+
+  const erc20 = parseAbi([
+    "function balanceOf(address) view returns (uint256)",
+    "function allowance(address,address) view returns (uint256)",
+    "function approve(address,uint256) returns (bool)",
+  ]);
+  const topUpAbi = parseAbi([
+    "function configs(address) view returns (address card, uint96 threshold, uint96 target, uint96 maxBreadPerTopUp, uint32 minInterval, uint16 maxSlippageBps, uint40 lastTopUp)",
+    "function setConfig(address card, uint96 threshold, uint96 target, uint96 maxBreadPerTopUp, uint32 minInterval, uint16 maxSlippageBps)",
+    "function clearConfig()",
+    "function topUp(address user) returns (uint256)",
+    "function preview(address user) view returns (uint8 status, uint256 breadIn, uint256 minEureOut)",
+    "function oracleEurePerXdai() view returns (uint256)",
+  ]);
+  const STATUS = ["Ready", "Not configured", "Card above threshold", "Cooling down", "No BREAD available (balance or budget is 0)"];
+
+  const $ = (id) => document.getElementById(id);
+  const fmt = (v, d = 2) => Number(formatUnits(v, 18)).toLocaleString(undefined, { maximumFractionDigits: d });
+  const log = (msg) => { $("log").textContent = `${new Date().toLocaleTimeString()}  ${msg}\n` + $("log").textContent.replace("Not connected.", ""); };
+
+  const query = new URLSearchParams(location.search);
+  const param = query.get("contract");
+  const TOPUP = param && isAddress(param) ? getAddress(param) : DEFAULT_TOPUP_ADDRESS;
+
+  // ?rpc= lets you point reads at a local fork during development.
+  const publicClient = createPublicClient({ chain: gnosis, transport: http(query.get("rpc") || undefined) });
+  let wallet, account;
+
+  if (!TOPUP) {
+    $("banner").style.display = "block";
+    $("banner").textContent = "No contract address configured. Open this page with ?contract=0x… (the deployed BreadCardTopUp address).";
+  }
+
+  async function connect() {
+    if (!window.ethereum) { log("No browser wallet found."); return; }
+    wallet = createWalletClient({ chain: gnosis, transport: custom(window.ethereum) });
+    [account] = await wallet.requestAddresses();
+    try { await wallet.switchChain({ id: gnosis.id }); }
+    catch { await wallet.addChain({ chain: gnosis }); }
+    $("walletInfo").hidden = false;
+    $("account").textContent = account;
+    $("connect").textContent = "Connected";
+    $("connect").disabled = true;
+    for (const id of ["approve", "save", "stop", "revoke", "topupNow"]) $(id).disabled = !TOPUP;
+    log(`Connected ${account}`);
+    await refresh(true);
+  }
+
+  async function refresh(fillForm = false) {
+    if (!account || !TOPUP) return;
+    const [bal, allowance, cfg, preview, rate] = await Promise.all([
+      publicClient.readContract({ address: BREAD, abi: erc20, functionName: "balanceOf", args: [account] }),
+      publicClient.readContract({ address: BREAD, abi: erc20, functionName: "allowance", args: [account, TOPUP] }),
+      publicClient.readContract({ address: TOPUP, abi: topUpAbi, functionName: "configs", args: [account] }),
+      publicClient.readContract({ address: TOPUP, abi: topUpAbi, functionName: "preview", args: [account] }),
+      publicClient.readContract({ address: TOPUP, abi: topUpAbi, functionName: "oracleEurePerXdai" }),
+    ]);
+    const [card, threshold, target, maxBread, interval, slip, last] = cfg;
+    const configured = card !== "0x0000000000000000000000000000000000000000";
+
+    $("breadBal").textContent = `${fmt(bal)} BREAD`;
+    $("allowance").textContent = allowance === maxUint256 ? "Unlimited" : `${fmt(allowance)} BREAD`;
+    $("rate").textContent = `1 BREAD ≈ ${fmt(rate, 4)} EURe`;
+
+    if (configured) {
+      const cardBal = await publicClient.readContract({ address: EURE, abi: erc20, functionName: "balanceOf", args: [card] });
+      $("cardBal").textContent = `${fmt(cardBal)} EURe`;
+      $("ruleState").innerHTML = `<span class="pill ok">Active</span> below ${fmt(threshold)} → refill to ${fmt(target)} EURe` +
+        (last ? `, last top-up ${new Date(Number(last) * 1000).toLocaleString()}` : "");
+      if (fillForm) {
+        $("card").value = card;
+        $("threshold").value = formatUnits(threshold, 18);
+        $("target").value = formatUnits(target, 18);
+        $("maxBread").value = formatUnits(maxBread, 18);
+        $("interval").value = Number(interval) / 3600;
+        $("slippage").value = Number(slip) / 100;
+      }
     } else {
-        console.log('Could not find Web3 provider.');
-        return;
+      $("cardBal").textContent = "–";
+      $("ruleState").innerHTML = `<span class="pill warn">No rule saved</span>`;
     }
 
-    const provider = new ethers.providers.Web3Provider(window.ethereum);
-    const signer = provider.getSigner();
+    const [status, breadIn, minOut] = preview;
+    $("previewState").innerHTML = status === 0
+      ? `<span class="pill ok">Due now</span> spends ${fmt(breadIn)} BREAD for at least ${fmt(minOut)} EURe`
+      : STATUS[status];
+    $("topupNow").disabled = status !== 0;
+  }
 
-    const contractAddress = "0x5c5841032CE623D5ad91b0d37cd008A141bf047B";
-    const breadTokenAddress = "0xa555d5344f6FB6c65da19e403Cb4c1eC4a1a5Ee3";
-    const contractABI = abiBread2GnosisPay;
-    const breadTokenABI = abiBread;
-
-    const contract = new ethers.Contract(contractAddress, contractABI, signer);
-    const breadToken = new ethers.Contract(breadTokenAddress, breadTokenABI, signer);
-
-    async function approveAndSwap(safeWallet, amount, min_dy) {
-        try {
-            await provider.send("eth_requestAccounts", []);
-            const amountInWei = ethers.utils.parseUnits(amount, 'ether');
-            const minDyInWei = ethers.utils.parseUnits(min_dy, 'ether');
-
-            console.log("Requesting approval...");
-            const approvalTx = await breadToken.approve(contractAddress, amountInWei);
-            console.log(`Approval transaction sent. Waiting for confirmation... Tx: ${approvalTx.hash}`);
-            await approvalTx.wait();
-            console.log(`Approval confirmed. Tx: ${approvalTx.hash}`);
-
-            console.log("Initiating swap and transfer...");
-            const tx = await contract.swapAndTransfer(safeWallet, amountInWei, minDyInWei);
-            console.log(`Swap and transfer transaction sent. Waiting for confirmation... Tx: ${tx.hash}`);
-            await tx.wait();
-            console.log(`Transaction successful. Tx: ${tx.hash}`);
-            alert("Swap successful!");
-        } catch (error) {
-            console.error(`Transaction failed: ${error.message}`);
-            alert("Transaction failed. Please check the browser console for more details.")
-        }
+  async function send(label, request) {
+    try {
+      log(`${label}: confirm in your wallet…`);
+      const { request: req } = await publicClient.simulateContract({ account, ...request });
+      const hash = await wallet.writeContract(req);
+      log(`${label}: sent ${hash}`);
+      const r = await publicClient.waitForTransactionReceipt({ hash });
+      log(`${label}: ${r.status === "success" ? "confirmed" : "FAILED"} (https://gnosisscan.io/tx/${hash})`);
+      await refresh();
+    } catch (e) {
+      log(`${label}: ${e.shortMessage ?? e.message}`);
     }
+  }
 
-    const swapButton = document.getElementById('swapButton');
-    swapButton.addEventListener('click', () => {
-        const amount = document.getElementById('amount').value;
-        const minDy = document.getElementById('minDy').value;
-        const safeWallet = document.getElementById('safeWallet').value;
-        approveAndSwap(safeWallet, amount, minDy);
+  const units = (id) => parseUnits(String($(id).value || "0"), 18);
+
+  $("connect").onclick = connect;
+
+  $("approve").onclick = () => send("Approve budget", {
+    address: BREAD, abi: erc20, functionName: "approve", args: [TOPUP, units("budget")],
+  });
+
+  $("save").onclick = () => {
+    const card = $("card").value.trim();
+    if (!isAddress(card)) return log("Enter a valid card account address.");
+    if (getAddress(card) === getAddress(account) && !confirm("The card address is your connected wallet. Continue?")) return;
+    const threshold = units("threshold"), target = units("target");
+    if (threshold > target) return log("Threshold must not be above the refill target.");
+    const hours = Number($("interval").value);
+    const slip = Math.round(Number($("slippage").value) * 100);
+    if (hours < 1) return log("Minimum wait is 1 hour.");
+    if (slip < 30 || slip > 500) return log("Slippage must be between 0.3% and 5%.");
+    send("Save rule", {
+      address: TOPUP, abi: topUpAbi, functionName: "setConfig",
+      args: [getAddress(card), threshold, target, units("maxBread"), Math.round(hours * 3600), slip],
     });
-});
-</script>
+  };
 
+  $("topupNow").onclick = () => send("Top up", { address: TOPUP, abi: topUpAbi, functionName: "topUp", args: [account] });
+  $("stop").onclick = () => send("Stop auto top-ups", { address: TOPUP, abi: topUpAbi, functionName: "clearConfig" });
+  $("revoke").onclick = () => send("Revoke approval", { address: BREAD, abi: erc20, functionName: "approve", args: [TOPUP, 0n] });
+
+  setInterval(() => refresh().catch(() => {}), 30_000);
+</script>
 </body>
 </html>

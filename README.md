@@ -1,71 +1,120 @@
-## Foundry
+# BREAD → Rebind card auto top-up
 
-**Foundry is a blazing fast, portable and modular toolkit for Ethereum application development written in Rust.**
+Keep a [Rebind](https://rebind.co) debit card funded from [BREAD](https://breadchain.xyz) on Gnosis Chain.
 
-Foundry consists of:
+A BREAD holder sets one rule, such as *"when my card has less than €50, refill it to €200"*. When the card
+runs low, BREAD is redeemed for xDAI, swapped to EURe on Curve and sent to the card. The BREAD stays in the
+holder's wallet until a top-up needs it.
 
--   **Forge**: Ethereum testing framework (like Truffle, Hardhat and DappTools).
--   **Cast**: Swiss army knife for interacting with EVM smart contracts, sending transactions and getting chain data.
--   **Anvil**: Local Ethereum node, akin to Ganache, Hardhat Network.
--   **Chisel**: Fast, utilitarian, and verbose solidity REPL.
+Rebind runs on Gnosis Pay infrastructure: the card spends Monerium EURe from a self-custodial account on Gnosis
+Chain. That account's address is the "card address" used here.
 
-## Documentation
+## How it works
 
-https://book.getfoundry.sh/
-
-## Usage
-
-### Build
-
-```shell
-$ forge build
+```
+user wallet ──BREAD──▶ BreadCardTopUp ──burn──▶ xDAI ──wrap──▶ WXDAI
+                                                                 │ Curve 3pool
+                                                                 ▼
+                         Rebind card ◀──EURe── Curve EURe-3Crv ◀─ x3CRV
 ```
 
-### Test
+1. The user **approves** BREAD for the contract. The approval is the total budget, and top-ups stop when it runs out.
+2. The user **saves a rule** with `setConfig(card, threshold, target, maxBreadPerTopUp, minInterval, maxSlippageBps)`.
+3. A **keeper** calls `topUp(user)` (or `topUpMany`) when a card is low. Anyone can call it, because the contract
+   checks every condition onchain:
+   - the card's EURe balance is below `threshold`
+   - at least `minInterval` has passed since the last top-up (minimum 1 hour)
+   - it spends at most `maxBreadPerTopUp`, and never more than the user's balance or allowance
+   - the swap returns at least the Curve EMA-oracle price minus `maxSlippageBps` (0.3–5%), so a
+     sandwich attack in the same block makes the top-up revert instead of filling at a bad price
+4. The card receives about `target − balance` EURe.
 
-```shell
-$ forge test
+The contract has no owner, no upgrade path and no admin functions, and it holds no funds between transactions.
+To stop top-ups, call `clearConfig()` or revoke the BREAD approval.
+
+## Repository layout
+
+| Path | What |
+| --- | --- |
+| `src/BreadCardTopUp.sol` | The contract |
+| `test/BreadCardTopUp.t.sol` | Fork tests against live Gnosis Chain state |
+| `script/Deploy.s.sol` | Deployment script; addresses are in `script/GnosisAddresses.sol` |
+| `frontend/` | Static page to approve a budget, save a rule, view status and top up manually |
+| `keeper/` | Node bot that calls `topUpMany` for every card that is due |
+
+## Contracts used (Gnosis Chain)
+
+| | Address |
+| --- | --- |
+| BREAD | `0xa555d5344f6FB6c65da19e403Cb4c1eC4a1a5Ee3` |
+| EURe (Monerium v2) | `0x420CA0f9B9b604cE0fd9C18EF134C705e5Fa3430` |
+| WXDAI | `0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d` |
+| Curve 3pool / x3CRV | `0x7f90122BF0700F9E7e1F688fe926940E8839F353` / `0x1337BedC9D22ecbe766dF105c9623922A27963EC` |
+| Curve EURe-3Crv | `0x056C6C5e684CeC248635eD86033378Cc444459B0` |
+
+## Development
+
+Requires [Foundry](https://book.getfoundry.sh/).
+
+```bash
+git submodule update --init --recursive
 ```
 
-### Format
-
-```shell
-$ forge fmt
+```bash
+GNOSIS_RPC_URL=https://rpc.gnosischain.com forge test -vv
 ```
 
-### Gas Snapshots
-
-```shell
-$ forge snapshot
-```
-
-### Anvil
-
-```shell
-$ anvil
-```
-
-### Test 
-
-```shell 
-$ forge test --fork-url "https://rpc.gnosis.gateway.fm" -vvvv 
-```
 ### Deploy
 
-```shell
-$ forge script script/script/DeployYieldDisburser.s.sol:DeployYieldDisburser --rpc-url "https://rpc.gnosis.gateway.fm" --private-key <your_private_key>
+```bash
+GNOSIS_RPC_URL=https://rpc.gnosischain.com forge script script/Deploy.s.sol --rpc-url gnosis --broadcast --account <keystore-name>
 ```
 
-### Cast
+Then set `DEFAULT_TOPUP_ADDRESS` in `frontend/index.html`, or open the page with `?contract=0x…`.
 
-```shell
-$ cast <subcommand>
+### Frontend
+
+A plain static page with no build step. viem is bundled into `frontend/vendor/viem.js`. Pushes to `main` that
+touch `frontend/` publish it to GitHub Pages.
+
+```bash
+python3 -m http.server -d frontend 8080
 ```
 
-### Help
+For local testing against an `anvil --fork-url … --chain-id 100` fork, add `&rpc=http://127.0.0.1:8545` to the URL.
 
-```shell
-$ forge --help
-$ anvil --help
-$ cast --help
+## Running the keeper
+
+All rules are enforced onchain, so the keeper only pays gas. It can't move funds a user did not agree to.
+A top-up costs about 650k gas.
+
+### Option A: Gelato Automate (no server)
+
+The contract is a Gelato resolver. Create a task in the Gelato app on Gnosis Chain:
+
+- **Target contract:** the deployed `BreadCardTopUp`
+- **Resolver:** the same contract, function `checker()`. Once there are many users, use
+  `checkerRange(start, count)` with one task per page.
+- **Execute:** the payload the resolver returns, which is a `topUpMany(address[])` call
+
+### Option B: the Node bot
+
+```bash
+cd keeper && npm install
 ```
+
+```bash
+TOPUP_ADDRESS=0x… KEEPER_PRIVATE_KEY=0x… node keeper.mjs
+```
+
+Optional: `GNOSIS_RPC_URL`, `INTERVAL_SECONDS` (default 300), `PAGE_SIZE` (default 200), `DRY_RUN=1`, and
+`--once` to run a single pass, for example from cron.
+
+## Known limits
+
+- **Pricing:** the swap is priced against Curve's EMA oracle and assumes 1 xDAI ≈ $1 inside the 3pool. If the
+  pool drifts more than the user's slippage tolerance away from the oracle, top-ups revert until it recovers.
+- **Single route:** all top-ups go through the Curve EURe-3Crv pool (about $220k TVL as of Dec 2026). That's
+  fine for card-sized amounts, but large top-ups will hit the slippage floor.
+- **One card per wallet:** each BREAD wallet has one rule and one card.
+- **No audit:** this code has not been audited.
