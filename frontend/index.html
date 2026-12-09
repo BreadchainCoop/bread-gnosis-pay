@@ -152,7 +152,7 @@
         <summary>Advanced settings</summary>
         <div class="grid2">
           <label class="field"><span>Refill when below (€)</span>
-            <input id="below" type="number" inputmode="decimal" min="0" step="any" placeholder="Half of your amount">
+            <input id="below" type="number" inputmode="decimal" min="0" step="any" placeholder="Same as your amount">
           </label>
           <label class="field"><span>Wait between top-ups (hours)</span>
             <input id="wait" type="number" inputmode="decimal" min="1" step="any" value="1">
@@ -220,7 +220,9 @@
 
   // Consumer defaults (all adjustable under "Advanced settings").
   const DEFAULTS = {
-    belowRatio: 0.5,       // refill when the card drops below half the amount
+    cushionBps: 50n,       // refill target sits 0.5% above the amount, so after ~0.05% pool fees
+                           // the card lands at or just above it instead of a hair below
+
     waitHours: 1,          // contract minimum
     slippagePct: 1,        // ~10x the pool fees; tolerates normal EUR/USD moves vs. the oracle
     capHeadroom: 1.1,      // per-top-up cap covers a full refill from €0, plus 10%
@@ -283,6 +285,10 @@
           status: preview[0], breadIn: preview[1], minOut: preview[2], rate, cardBal };
   }
 
+  // Default mode: "keep my card at X" = refill whenever it's below X, up to X plus a small cushion.
+  const withCushion = (x) => (x * (10000n + DEFAULTS.cushionBps)) / 10000n;
+  const isKeepMode = (threshold, target) => target === withCushion(threshold);
+
   // BREAD needed for `eureWei` at the oracle rate.
   const breadFor = (eureWei) => (eureWei * 10n ** 18n + s.rate - 1n) / s.rate;
 
@@ -298,13 +304,15 @@
   function setupParams() {
     const amount = num("amount");
     const below = num("below");
-    const target = amount && amount > 0 ? toWei(amount) : 0n;
-    const threshold = below != null ? toWei(below) : toWei((amount || 0) * DEFAULTS.belowRatio);
+    const amountWei = amount && amount > 0 ? toWei(amount) : 0n;
+    const keep = below == null;
+    const threshold = keep ? amountWei : toWei(below);
+    const target = keep ? withCushion(amountWei) : amountWei;
     const waitHours = Math.max(1, num("wait") ?? DEFAULTS.waitHours);
     const slipBps = Math.round((num("slippage") ?? DEFAULTS.slippagePct) * 100);
     const maxBread = target ? (breadFor(target) * BigInt(Math.round(DEFAULTS.capHeadroom * 100))) / 100n : 0n;
     const limit = num("limit");
-    return { amount, target, threshold, waitSecs: Math.round(waitHours * 3600), slipBps, maxBread,
+    return { amount, amountWei, keep, target, threshold, waitSecs: Math.round(waitHours * 3600), slipBps, maxBread,
              approval: limit != null ? toWei(limit) : maxUint256 };
   }
 
@@ -325,11 +333,13 @@
     if (!p.target) { $("summary").innerHTML = `<p class="muted">Enter how much you'd like to keep on your card.</p>`; show("breadWarn", false); return; }
     const fullRefill = breadFor(p.target);
     $("summary").innerHTML = `
-      <p>When your card drops below <b>${eur(p.threshold)}</b>, we'll refill it to <b>${eur(p.target)}</b>.</p>
+      <p>${p.keep
+        ? `We'll keep your card at <b>${eur(p.amountWei)}</b>. Whenever it drops below, we top it back up.`
+        : `When your card drops below <b>${eur(p.threshold)}</b>, we'll refill it to <b>${eur(p.target)}</b>.`}</p>
       <p class="muted">A refill from empty uses about ${bread(fullRefill, 0)} (1 BREAD ≈ ${eur(s.rate)}). You have ${bread(s.breadBal)}.</p>`;
 
     let warn = "";
-    if (p.threshold >= p.target) warn = "The refill point must be lower than your amount.";
+    if (!p.keep && p.threshold >= p.target) warn = "\"Refill when below\" must be lower than your amount, or leave it empty.";
     else if (s.breadBal === 0n) warn = "You don't have any BREAD in this wallet yet. Auto top-up will start working once you do.";
     else if (s.breadBal < fullRefill) warn = `You have enough BREAD for about ${eur(s.breadBal * s.rate / 10n ** 18n)} of refills. Top-ups will use what's there.`;
     $("breadWarn").textContent = warn;
@@ -341,15 +351,20 @@
 
   function renderDash() {
     const { cardBal, target, threshold } = s;
+    const keep = isKeepMode(threshold, target);
+    const amount = keep ? threshold : target;
     $("cardBal").textContent = eur(cardBal);
-    const pct = (x) => `${Math.min(100, Number((x * 10000n) / (target || 1n)) / 100)}%`;
+    const pct = (x) => `${Math.min(100, Number((x * 10000n) / (amount || 1n)) / 100)}%`;
     $("barFill").style.width = pct(cardBal);
     $("barMark").style.left = pct(threshold);
-    $("scaleMark").textContent = `refill below ${eurShort(threshold)}`;
-    $("scaleTarget").textContent = eurShort(target);
+    show("barMark", !keep);
+    $("scaleMark").textContent = keep ? "" : `refill below ${eurShort(threshold)}`;
+    $("scaleTarget").textContent = eurShort(amount);
 
     const fullRefill = breadFor(target);
-    let dot = "", text = "Auto top-up is on", detail = `We'll refill your card to ${eur(target)} when it drops below ${eur(threshold)}.`, canRefill = false;
+    let dot = "", text = "Auto top-up is on", detail = keep
+      ? `We'll keep your card at ${eur(amount)}. Whenever it drops below, we top it back up.`
+      : `We'll refill your card to ${eur(target)} when it drops below ${eur(threshold)}.`, canRefill = false;
     if (s.status === Status.Ready) {
       dot = "warn"; text = "Your card is low";
       detail = `A refill of about ${eur(s.minOut * 10000n / BigInt(10000 - s.slippageBps))} is due.`;
@@ -512,7 +527,7 @@
     if (card === getAddress(account)) { say("That's your wallet address, not your card's.", "err"); return; }
     const p = setupParams();
     if (!p.target) { say("Enter an amount.", "err"); return; }
-    if (p.threshold >= p.target) { say("The refill point must be lower than your amount.", "err"); return; }
+    if (!p.keep && p.threshold >= p.target) { say("\"Refill when below\" must be lower than your amount.", "err"); return; }
     if (p.slipBps < 30 || p.slipBps > 500) { say("Slippage must be between 0.3% and 5%.", "err"); return; }
     const calls = [];
     if (needsApproval(p)) calls.push(approveCall(p.approval));
@@ -523,10 +538,10 @@
   $("edit").onclick = () => {
     editing = true;
     $("card").value = s.card;
-    $("amount").value = formatUnits(s.target, 18);
     // Only fill advanced fields that differ from the defaults, so the form stays simple.
-    const defBelow = toWei(Number(formatUnits(s.target, 18)) * DEFAULTS.belowRatio);
-    $("below").value = s.threshold === defBelow ? "" : formatUnits(s.threshold, 18);
+    const keep = isKeepMode(s.threshold, s.target);
+    $("amount").value = formatUnits(keep ? s.threshold : s.target, 18);
+    $("below").value = keep ? "" : formatUnits(s.threshold, 18);
     $("wait").value = Number(s.minInterval) / 3600;
     $("slippage").value = Number(s.slippageBps) / 100;
     $("limit").value = s.allowance >= maxUint256 / 2n ? "" : formatUnits(s.allowance, 18);
